@@ -222,7 +222,35 @@ local function MarkFit(row)
 	end
 	if row.fit then row.fit:SetShown(fits == true) end
 end
+-- While an item is aimed (an armor kit, a stone, a scroll): a click on a piece must reach the game as its own sheet
+-- gives it, or the game blocks Wanderer. Over each place then, the game's own secure button, using that place as a
+-- /use would (the item aimed goes on the piece); put away once nothing is aimed. Never changed in a fight (the
+-- game forbids it): set again as the fight ends.
+local function Aim(row)
+	if row.aim then return row.aim end
+	local ok, button = pcall(CreateFrame, "Button", nil, row, "SecureActionButtonTemplate")
+	if not ok or not button then return nil end
+	button:SetAllPoints(row)
+	button:RegisterForClicks("AnyUp", "AnyDown")
+	button:SetAttribute("type", "item")
+	button:SetAttribute("item", tostring(row.slot))
+	button:SetFrameLevel(row:GetFrameLevel() + 5)
+	button:SetScript("OnEnter", function() local enter = row:GetScript("OnEnter") if enter then enter(row) end end)
+	button:SetScript("OnLeave", function() local leave = row:GetScript("OnLeave") if leave then leave(row) end end)
+	button:Hide()
+	row.aim = button
+	return button
+end
+local function SetAims()
+	if InCombatLockdown() then return end
+	local aiming = Clean(Safe(rawget(_G, "SpellIsTargeting"))) and true or false
+	for _, row in ipairs(slots) do
+		local button = aiming and Aim(row) or row.aim
+		if button then button:SetShown(aiming) end
+	end
+end
 function ns.SheetMarkFits()
+	SetAims()
 	for _, row in ipairs(slots) do MarkFit(row) end
 end
 
@@ -1047,6 +1075,7 @@ end
 local function OnEvent(_, event, unit)
 	-- (an item aimed, or no more: only the places marked, nothing drawn again)
 	if event == "CURRENT_SPELL_CAST_CHANGED" then return ns.SheetMarkFits() end
+	if event == "PLAYER_REGEN_ENABLED" then SetAims() end
 	if event == "MODIFIER_STATE_CHANGED" then
 		-- (Alt under a piece: what fits there; let go away from the card: it goes)
 		local alt = IsAltKeyDown and IsAltKeyDown()
