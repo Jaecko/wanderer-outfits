@@ -1138,30 +1138,34 @@ function ns.CreateSheet()
 		texture:SetWidth(width)
 		return texture
 	end
-	local left = Ground(1, 1, COLUMN + margin + 48)
+	-- (the game wipes whatever is drawn under a model: nothing reaches under your character, the two sides fade
+	-- out right at its edges, else its frame shows as a lighter box)
+	local left = Ground(1, 1, margin + COLUMN + 12 - 1)
 	Skin.FadingRule(left, SIDES, false, BLACK)
-	local right = Ground(1, margin + area + 12 - (COLUMN + 60), COLUMN + 60)
+	local right = Ground(1, margin + area - COLUMN - 12, COLUMN + 24)
 	Skin.FadingRule(right, SIDES, true, BLACK)
 	local middle, half = margin + math.floor(area / 2), math.floor((area - COLUMN * 2) / 2) + 60
 	local glowLeft = Ground(2, middle - half, half)
 	Skin.FadingRule(glowLeft, LIGHT, true, Skin.COLORS.kicker)
 	local glowRight = Ground(2, middle, half)
 	Skin.FadingRule(glowRight, LIGHT, false, Skin.COLORS.kicker)
-	-- (the game look: no warm light of Wanderer's own behind your character, as the game's sheet)
-	if game then
-		glowLeft:Hide()
-		glowRight:Hide()
-	end
+	-- (the warm light and the floor stood under your character, where the game wipes them: put away)
+	glowLeft:Hide()
+	glowRight:Hide()
 	local floor = window:CreateTexture(nil, "BACKGROUND", nil, 3)
 	floor:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", COLUMN - 40, -8)
 	floor:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -(COLUMN - 40), -8)
 	floor:SetHeight(110)
 	floor:SetColorTexture(1, 1, 1, 1)
 	floor:SetGradient("VERTICAL", CreateColor(0, 0, 0, FLOOR), CreateColor(0, 0, 0, 0))
+	floor:Hide()
 	window.ground = { left = left, right = right, glowLeft = glowLeft, glowRight = glowRight, floor = floor }
 	window.model = MakeModel(stage)
 	window.model:SetPoint("TOPLEFT", stage, "TOPLEFT", COLUMN + 12, 0)
 	window.model:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -(COLUMN + 12), 0)
+	-- (another window in front over this one: your character put away meanwhile, never drawn over it)
+	local share = rawget(Skin, "ShareModel")
+	if share then share(window.model, window) end
 	-- Your weapons under it (and the ammunition, when this game has its place).
 	local hands = {}
 	for _, slot in ipairs(HAND_SLOTS) do hands[#hands + 1] = slot end

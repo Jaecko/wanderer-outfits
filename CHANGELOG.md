@@ -1,3 +1,8 @@
+# Wanderer Outfits 1.2.12
+
+### Fixed
+- The character sheet: no lighter box around your character any more (nothing is drawn under the model, the dark sides fade out at its edges), and your character is put away while another window in front covers the sheet. Needs Wanderer 1.4.108 for the second part.
+
 # Wanderer Outfits 1.2.11
 
 ### Changed
