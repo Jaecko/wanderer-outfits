@@ -204,6 +204,28 @@ local function FitBand(row)
 	row.band:Show()
 end
 
+-- An item aimed at some pieces only (an armor kit, a sharpening stone, an enchanting scroll): the places that take it
+-- framed in gold, the others stepping back, the game judging; nothing aimed: as they are.
+local function MarkFit(row)
+	local fits
+	if U.TargetFits and ItemLocation and ItemLocation.CreateFromEquipmentSlot then
+		local ok, location = pcall(ItemLocation.CreateFromEquipmentSlot, ItemLocation, row.slot)
+		if ok then fits = U.TargetFits(location) end
+	end
+	row:SetAlpha(fits == false and 0.3 or 1)
+	if fits and not row.fit then
+		row.fit = row:CreateTexture(nil, "OVERLAY", nil, 6)
+		row.fit:SetPoint("TOPLEFT", row.icon, "TOPLEFT", -3, 3)
+		row.fit:SetPoint("BOTTOMRIGHT", row.icon, "BOTTOMRIGHT", 3, -3)
+		local gold = Skin.COLORS.gold
+		row.fit:SetColorTexture(gold[1], gold[2], gold[3], 0.45)
+	end
+	if row.fit then row.fit:SetShown(fits == true) end
+end
+function ns.SheetMarkFits()
+	for _, row in ipairs(slots) do MarkFit(row) end
+end
+
 -- A piece's place drawn. changed (a drawing while the window was already shown): words that changed come up slowly.
 local function FillSlot(row, changed)
 	local slot = row.slot
@@ -250,6 +272,7 @@ local function FillSlot(row, changed)
 		row.icon.texture:SetVertexColor(0.9, 0.25, 0.25)
 	end
 	if Clean(Safe(API("IsInventoryItemLocked"), slot)) and row.icon.texture.SetDesaturated then row.icon.texture:SetDesaturated(true) end
+	MarkFit(row)
 end
 
 -- A piece taken (a click or a drag), or what the mouse holds put there: the game's own way. In a fight only what
@@ -1008,7 +1031,7 @@ end
 local EVENTS = { "PLAYER_EQUIPMENT_CHANGED", "UPDATE_INVENTORY_DURABILITY", "ITEM_LOCK_CHANGED", "KNOWN_TITLES_UPDATE",
 	"PLAYER_GUILD_UPDATE", "PLAYER_LEVEL_UP", "GET_ITEM_INFO_RECEIVED", "MODIFIER_STATE_CHANGED", "PLAYER_REGEN_ENABLED",
 	"PLAYER_REGEN_DISABLED", "COMBAT_RATING_UPDATE", "PLAYER_DAMAGE_DONE_MODS", "UNIT_PET", "BAG_UPDATE_DELAYED",
-	"PLAYER_AVG_ITEM_LEVEL_UPDATE", "SPELL_POWER_CHANGED" }
+	"PLAYER_AVG_ITEM_LEVEL_UPDATE", "SPELL_POWER_CHANGED", "CURRENT_SPELL_CAST_CHANGED" }
 local UNIT_EVENTS = { "UNIT_STATS", "UNIT_AURA", "UNIT_RESISTANCES", "UNIT_ATTACK_SPEED", "UNIT_DAMAGE", "UNIT_RANGEDDAMAGE",
 	"UNIT_ATTACK_POWER", "UNIT_RANGED_ATTACK_POWER", "UNIT_MAXHEALTH", "UNIT_MAXPOWER", "UNIT_NAME_UPDATE", "UNIT_MODEL_CHANGED",
 	"UNIT_INVENTORY_CHANGED" }
@@ -1022,6 +1045,8 @@ local function Listen(on)
 end
 
 local function OnEvent(_, event, unit)
+	-- (an item aimed, or no more: only the places marked, nothing drawn again)
+	if event == "CURRENT_SPELL_CAST_CHANGED" then return ns.SheetMarkFits() end
 	if event == "MODIFIER_STATE_CHANGED" then
 		-- (Alt under a piece: what fits there; let go away from the card: it goes)
 		local alt = IsAltKeyDown and IsAltKeyDown()

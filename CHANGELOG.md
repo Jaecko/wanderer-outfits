@@ -1,5 +1,8 @@
 # Wanderer Outfits 1.2.12
 
+### Changed
+- While you aim an item meant for some pieces only (an armor kit, a sharpening stone, an enchanting scroll), the places of the sheet that take it are framed in gold, the others step back. Needs Wanderer 1.4.110.
+
 ### Fixed
 - The character sheet: no lighter box around your character any more (nothing is drawn under the model, the dark sides fade out at its edges), and your character is put away while another window in front covers the sheet. Needs Wanderer 1.4.108 for the second part.
 
