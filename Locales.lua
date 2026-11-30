@@ -149,6 +149,7 @@ local LOCALES = {
 		SHEET_NO_OUTFIT = "No outfit yet: \"Keep what I wear\" below makes one.",
 		SHEET_HELP = "A piece: a click or a drag takes it, an item dropped on it is put on (out of a fight; in a fight only your weapons). Right click, or Alt under the mouse: the pieces of your bags that fit there. Shift+click links it, Ctrl+click tries it on.\nYour character: drag to turn it, the wheel brings it a little closer; an item dropped on it is put on.\nThe links at the foot open the game's own pages (reputation, currency...). \"Game window\" gives the game's sheet back for this character.",
 		SHEET_HELP_PAD = "A piece: the bottom button takes it, or puts on what you hold; the top button shows the pieces of your bags that fit there.\nYour character: left and right on the cross turn it.\nThe links at the foot open the game's own pages (reputation, currency...).",
+		AIM_IN_FIGHT = "In a fight the game lets this item go on a piece only from its own sheet.",
 	},
 }
 ns.LOCALES = LOCALES

@@ -145,4 +145,5 @@ ns.LOCALES.itIT = {
 	SHEET_NO_OUTFIT = "Ancora nessun completo: «Tieni ciò che indosso» qui sotto ne crea uno.",
 	SHEET_HELP = "Un pezzo: un clic o un trascinamento lo prende, un oggetto lasciato sopra viene indossato (fuori combattimento; in combattimento solo le tue armi). Clic destro, o Alt sotto il mouse: i pezzi delle tue borse che vanno lì. Maiusc+clic lo collega, Ctrl+clic lo prova.\nIl tuo personaggio: trascina per girarlo, la rotellina lo avvicina un po'; un oggetto lasciato sopra viene indossato.\nI collegamenti in basso aprono le pagine del gioco (reputazione, valute...). «Finestra del gioco» rende la scheda del gioco per questo personaggio.",
 	SHEET_HELP_PAD = "Un pezzo: il tasto in basso lo prende, o indossa ciò che tieni; il tasto in alto mostra i pezzi delle tue borse che vanno lì.\nIl tuo personaggio: sinistra e destra sulla croce lo girano.\nI collegamenti in basso aprono le pagine del gioco (reputazione, valute...).",
+	AIM_IN_FIGHT = "In combattimento il gioco lascia applicare questo oggetto a un pezzo solo dalla sua scheda.",
 }

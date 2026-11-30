@@ -221,6 +221,7 @@ local function MarkFit(row)
 		row.fit:SetColorTexture(gold[1], gold[2], gold[3], 0.45)
 	end
 	if row.fit then row.fit:SetShown(fits == true) end
+	if ns.SheetAim then ns.SheetAim(row) end
 end
 -- While an item is aimed (an armor kit, a stone, a scroll): a click on a piece must reach the game as its own sheet
 -- gives it, or the game blocks Wanderer. Over each place then, the game's own secure button, using that place as a
@@ -241,17 +242,17 @@ local function Aim(row)
 	row.aim = button
 	return button
 end
-local function SetAims()
+local function Aiming() return Clean(Safe(rawget(_G, "SpellIsTargeting"))) and true or false end
+function ns.SheetAim(row)
 	if InCombatLockdown() then return end
-	local aiming = Clean(Safe(rawget(_G, "SpellIsTargeting"))) and true or false
-	for _, row in ipairs(slots) do
-		local button = aiming and Aim(row) or row.aim
-		if button then button:SetShown(aiming) end
-	end
+	local aiming = Aiming()
+	local button = aiming and Aim(row) or row.aim
+	if button then button:SetShown(aiming) end
 end
 function ns.SheetMarkFits()
-	SetAims()
 	for _, row in ipairs(slots) do MarkFit(row) end
+	-- (the game says the aiming starts a moment before it counts it: looked at again just after)
+	C_Timer.After(0.05, function() for _, row in ipairs(slots) do MarkFit(row) end end)
 end
 
 -- A piece's place drawn. changed (a drawing while the window was already shown): words that changed come up slowly.
@@ -503,6 +504,12 @@ local function SlotClick(self, mouse)
 		return ns.ShowFitting(self, false)
 	end
 	if self.link and U.ItemClick(self.link) then return end
+	-- (an item aimed: putting it on a piece is the game's own action, through the secure button over the place;
+	-- never taken from here then, or the game blocks Wanderer. In a fight, where that button cannot be set: said)
+	if Clean(Safe(rawget(_G, "SpellIsTargeting"))) then
+		if InCombatLockdown() then Say(L.AIM_IN_FIGHT) end
+		return
+	end
 	Take(self.slot)
 end
 
@@ -1075,7 +1082,7 @@ end
 local function OnEvent(_, event, unit)
 	-- (an item aimed, or no more: only the places marked, nothing drawn again)
 	if event == "CURRENT_SPELL_CAST_CHANGED" then return ns.SheetMarkFits() end
-	if event == "PLAYER_REGEN_ENABLED" then SetAims() end
+	if event == "PLAYER_REGEN_ENABLED" then ns.SheetMarkFits() end
 	if event == "MODIFIER_STATE_CHANGED" then
 		-- (Alt under a piece: what fits there; let go away from the card: it goes)
 		local alt = IsAltKeyDown and IsAltKeyDown()
