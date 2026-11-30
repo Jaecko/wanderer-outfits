@@ -235,6 +235,10 @@ local function Aim(row)
 	button:RegisterForClicks("AnyUp", "AnyDown")
 	button:SetAttribute("type", "item")
 	button:SetAttribute("item", tostring(row.slot))
+	-- (an aiming that ends in a fight leaves it shown until the fight ends: there, the game itself empties its action,
+	-- or a click would use the worn piece, a trinket say, instead of nothing)
+	local driver = rawget(_G, "RegisterAttributeDriver")
+	if driver then pcall(driver, button, "type", "[combat] ; item") end
 	button:SetFrameLevel(row:GetFrameLevel() + 5)
 	button:SetScript("OnEnter", function() local enter = row:GetScript("OnEnter") if enter then enter(row) end end)
 	button:SetScript("OnLeave", function() local leave = row:GetScript("OnLeave") if leave then leave(row) end end)
@@ -307,6 +311,8 @@ end
 -- A piece taken (a click or a drag), or what the mouse holds put there: the game's own way. In a fight only what
 -- the game allows then (your weapons).
 local function Take(slot)
+	-- (an item aimed: the piece is never taken, the aim belongs to the game's own button)
+	if Aiming() then return end
 	if Fighting() and not FIGHT_SLOTS[slot] then return Say(L.IN_FIGHT) end
 	Safe(PickupInventoryItem, slot)
 end
