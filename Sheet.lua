@@ -229,7 +229,9 @@ end
 -- game forbids it): set again as the fight ends.
 local function Aim(row)
 	if row.aim then return row.aim end
-	local ok, button = pcall(CreateFrame, "Button", nil, row, "SecureActionButtonTemplate")
+	-- (named, and beside its row rather than in it: the controller's A reaches only a named secure button directly, as a
+	-- mouse would, any other it clicks from our own code and the game blocks Wanderer)
+	local ok, button = pcall(CreateFrame, "Button", "WandererOutfitsAim" .. row.slot, row:GetParent(), "SecureActionButtonTemplate")
 	if not ok or not button then return nil end
 	button:SetAllPoints(row)
 	button:RegisterForClicks("AnyUp", "AnyDown")
@@ -252,6 +254,9 @@ function ns.SheetAim(row)
 	local aiming = Aiming()
 	local button = aiming and Aim(row) or row.aim
 	if button then button:SetShown(aiming) end
+	-- (the row left out of the controller's list while its button lies over it: the choice moves to that button, as it
+	-- goes back to the row when the aiming ends; Wanderer's Pad.lua, padIgnored)
+	row.padIgnored = (aiming and button) and true or nil
 end
 function ns.SheetMarkFits()
 	for _, row in ipairs(slots) do MarkFit(row) end
@@ -1149,6 +1154,8 @@ function ns.CreateSheet()
 	level.caps:SetPoint("TOPRIGHT", level.number, "BOTTOMRIGHT", 0, -3)
 	level:EnableMouse(true)
 	level.padTip = true
+	-- (in the heading: reachable to read it, never where the controller starts)
+	level.padHeading = true
 	level:SetScript("OnEnter", function(self)
 		local infos = rawget(_G, "PAPERDOLL_STATINFO")
 		local entry = infos and infos.ITEMLEVEL and ReadStat(infos.ITEMLEVEL, "player")
@@ -1336,7 +1343,10 @@ function ns.CreateSheet()
 		if leaving then return end
 		local sheet = Game()
 		if sheet and sheet:IsShown() and U.IsOffScreen(sheet) then
-			if HideUIPanel then Safe(HideUIPanel, sheet) else sheet:Hide() end
+			-- (a controller on: its own Hide; HideUIPanel from an addon runs the game's controller focus code under our
+			-- taint (its hide event), and the game blocks its own actions after. The panels' list repairs a hidden frame
+			-- by itself at its next placing.)
+			if HideUIPanel and not (U.UsingPad and U.UsingPad()) then Safe(HideUIPanel, sheet) else sheet:Hide() end
 		end
 	end)
 	Skin.Get(window):Layout()

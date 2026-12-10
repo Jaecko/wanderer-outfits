@@ -144,6 +144,6 @@ ns.LOCALES.ptBR = {
 	STATS_AFTER_FIGHT = "Atualizado quando o combate terminar.",
 	SHEET_NO_OUTFIT = "Nenhum traje ainda: \"Guardar o que visto\" abaixo cria um.",
 	SHEET_HELP = "Uma peça: um clique ou arrastar a pega, um item solto sobre ela é vestido (fora de combate; em combate só suas armas). Clique direito, ou Alt sob o mouse: as peças das suas bolsas que vão ali. Shift+clique cria um link, Ctrl+clique experimenta.\nSeu personagem: arraste para girá-lo, a roda o aproxima um pouco; um item solto sobre ele é vestido.\nOs links embaixo abrem as próprias páginas do jogo (reputação, moedas...). \"Janela do jogo\" devolve a ficha do jogo para este personagem.",
-	SHEET_HELP_PAD = "Uma peça: o botão de baixo a pega, ou veste o que você segura; o botão de cima mostra as peças das suas bolsas que vão ali.\nSeu personagem: esquerda e direita no direcional o giram.\nOs links embaixo abrem as próprias páginas do jogo (reputação, moedas...).",
+	SHEET_HELP_PAD = "Uma peça: o botão de baixo a pega, ou veste o que você segura; o botão de cima mostra as peças das suas bolsas que vão ali.\nSeu personagem: esquerda e direita no direcional o giram.\nOs links embaixo abrem as próprias páginas do jogo (reputação, moedas...). De uma delas, os gatilhos levam ao pequeno link acima: a ficha do Wanderer.",
 	AIM_IN_FIGHT = "Em combate, o jogo só deixa aplicar este item numa peça pela própria ficha dele.",
 }

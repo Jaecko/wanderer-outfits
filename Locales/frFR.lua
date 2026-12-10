@@ -144,6 +144,6 @@ ns.LOCALES.frFR = {
 	STATS_AFTER_FIGHT = "Mis à jour une fois le combat fini.",
 	SHEET_NO_OUTFIT = "Aucune tenue encore : « Garder ce que je porte » ci-dessous en fait une.",
 	SHEET_HELP = "Une pièce : un clic ou un glisser la prend, un objet déposé dessus est porté (hors combat ; en combat seulement vos armes). Clic droit, ou Alt sous la souris : les pièces de vos sacs qui vont là. Maj+clic la met en lien, Ctrl+clic l'essaie.\nVotre personnage : glissez pour le tourner, la molette le rapproche un peu ; un objet déposé dessus est porté.\nLes liens en bas ouvrent les pages du jeu (réputation, monnaies...). « Fenêtre du jeu » rend la fiche du jeu pour ce personnage.",
-	SHEET_HELP_PAD = "Une pièce : le bouton du bas la prend, ou porte ce que vous tenez ; le bouton du haut montre les pièces de vos sacs qui vont là.\nVotre personnage : gauche et droite sur la croix le tournent.\nLes liens en bas ouvrent les pages du jeu (réputation, monnaies...).",
+	SHEET_HELP_PAD = "Une pièce : le bouton du bas la prend, ou porte ce que vous tenez ; le bouton du haut montre les pièces de vos sacs qui vont là.\nVotre personnage : gauche et droite sur la croix le tournent.\nLes liens en bas ouvrent les pages du jeu (réputation, monnaies...). Depuis l'une d'elles, les gâchettes mènent au petit lien au-dessus : la fiche de Wanderer.",
 	AIM_IN_FIGHT = "En combat, le jeu ne laisse appliquer cet objet sur une pièce que depuis sa propre fiche.",
 }

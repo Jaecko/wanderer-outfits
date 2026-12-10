@@ -144,6 +144,6 @@ ns.LOCALES.esES = {
 	STATS_AFTER_FIGHT = "Se actualiza cuando termina el combate.",
 	SHEET_NO_OUTFIT = "Aún no hay conjuntos: «Guardar lo que llevo» abajo crea uno.",
 	SHEET_HELP = "Una pieza: un clic o arrastrarla la toma, un objeto soltado encima se equipa (fuera de combate; en combate solo tus armas). Clic derecho, o Alt bajo el ratón: las piezas de tus bolsas que van ahí. Mayús+clic la enlaza, Ctrl+clic te la prueba.\nTu personaje: arrastra para girarlo, la rueda lo acerca un poco; un objeto soltado encima se equipa.\nLos enlaces de abajo abren las páginas del propio juego (reputación, monedas...). «Ventana del juego» devuelve la hoja del juego para este personaje.",
-	SHEET_HELP_PAD = "Una pieza: el botón de abajo la toma, o equipa lo que sostienes; el botón de arriba muestra las piezas de tus bolsas que van ahí.\nTu personaje: izquierda y derecha en la cruceta lo giran.\nLos enlaces de abajo abren las páginas del propio juego (reputación, monedas...).",
+	SHEET_HELP_PAD = "Una pieza: el botón de abajo la toma, o equipa lo que sostienes; el botón de arriba muestra las piezas de tus bolsas que van ahí.\nTu personaje: izquierda y derecha en la cruceta lo giran.\nLos enlaces de abajo abren las páginas del propio juego (reputación, monedas...). Desde una de ellas, los gatillos te llevan al pequeño enlace de arriba: la hoja de Wanderer.",
 	AIM_IN_FIGHT = "En combate, el juego solo deja aplicar este objeto a una pieza desde su propia ficha.",
 }

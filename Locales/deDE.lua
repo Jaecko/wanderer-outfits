@@ -144,6 +144,6 @@ ns.LOCALES.deDE = {
 	STATS_AFTER_FIGHT = "Aktualisiert, sobald der Kampf vorbei ist.",
 	SHEET_NO_OUTFIT = "Noch kein Outfit: „Behalten, was ich trage“ unten macht eines.",
 	SHEET_HELP = "Ein Teil: ein Klick oder Ziehen nimmt es, ein darauf abgelegter Gegenstand wird angelegt (außerhalb eines Kampfes; im Kampf nur deine Waffen). Rechtsklick oder Alt unter der Maus: die Teile deiner Taschen, die dorthin passen. Umschalt+Klick verlinkt es, Strg+Klick probiert es an.\nDein Charakter: ziehen, um ihn zu drehen, das Mausrad bringt ihn etwas näher; ein darauf abgelegter Gegenstand wird angelegt.\nDie Links unten öffnen die eigenen Seiten des Spiels (Ruf, Währungen...). „Spielfenster“ gibt den Bogen des Spiels für diesen Charakter zurück.",
-	SHEET_HELP_PAD = "Ein Teil: die untere Taste nimmt es oder legt an, was du hältst; die obere Taste zeigt die Teile deiner Taschen, die dorthin passen.\nDein Charakter: links und rechts auf dem Steuerkreuz drehen ihn.\nDie Links unten öffnen die eigenen Seiten des Spiels (Ruf, Währungen...).",
+	SHEET_HELP_PAD = "Ein Teil: die untere Taste nimmt es oder legt an, was du hältst; die obere Taste zeigt die Teile deiner Taschen, die dorthin passen.\nDein Charakter: links und rechts auf dem Steuerkreuz drehen ihn.\nDie Links unten öffnen die eigenen Seiten des Spiels (Ruf, Währungen...). Von dort aus führen dich die Schultertasten zum kleinen Link darüber: Wanderers Bogen.",
 	AIM_IN_FIGHT = "Im Kampf lässt das Spiel diesen Gegenstand nur über sein eigenes Charakterfenster auf ein Teil anwenden.",
 }
