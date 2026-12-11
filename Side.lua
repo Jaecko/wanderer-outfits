@@ -35,7 +35,9 @@ local search = ""
 local flat = {} -- what the list shows now: headers and lines
 local hooked = setmetatable({}, { __mode = "k" })
 local soon, slowSoon, refresh
-local On, PanelOff, retired
+local On, PanelOff, retired, clip
+-- The room the drawer slides in, past what it needs: its frame's edges, the game's title bar over its top, drawn outside its rect.
+local CLIP_TOP, CLIP_BOTTOM, CLIP_OUT = 40, 24, 24
 local told, broken = false, nil
 -- The pieces of the kit the pane is made of.
 local PIECES = { "CreateWindow", "Header", "Tabs", "Table", "Beside", "CreateInput", "SmallButton", "ProgressLine", "PadWindow", "Rule", "Caps" }
@@ -612,9 +614,12 @@ end
 -- The pane --------------------------------------------------------------------------------------------------------------
 
 local function Create()
-	side = Skin.CreateWindow(retired > 0 and (NAME .. retired) or NAME, "MEDIUM", owner)
-	-- (one level under the sheet: the drawer comes out from behind its edge)
-	side:SetFrameLevel(math.max(0, (owner:GetFrameLevel() or 1) - 6))
+	-- The drawer slides INSIDE a zone that clips what it draws, stuck to the sheet's outer edge and reaching outward: whatever
+	-- the levels of its frames, nothing of it is ever drawn over the sheet (the zone never covers the sheet).
+	clip = CreateFrame("Frame", nil, owner)
+	clip:SetClipsChildren(true)
+	clip.clipsChildren = true
+	side = Skin.CreateWindow(retired > 0 and (NAME .. retired) or NAME, "MEDIUM", clip)
 	side.padTakes = true
 	local margin = Skin.Margin() + 8
 	side:SetWidth(WIDTH)
@@ -804,32 +809,32 @@ end
 
 -- Where the pane stands and how it comes -------------------------------------------------------------------------------
 
--- Stuck to the sheet's edge, same height, as far out as the slide has gone.
+-- The zone: from the sheet's outer edge outward (the drawer's width and a little more), as tall as the sheet and the room of
+-- the game's title bar over it.
+local function PlaceClip()
+	clip:ClearAllPoints()
+	if side.onLeft then
+		clip:SetPoint("TOPRIGHT", owner, "TOPLEFT", 0, CLIP_TOP)
+		clip:SetPoint("BOTTOMRIGHT", owner, "BOTTOMLEFT", 0, -CLIP_BOTTOM)
+	else
+		clip:SetPoint("TOPLEFT", owner, "TOPRIGHT", 0, CLIP_TOP)
+		clip:SetPoint("BOTTOMLEFT", owner, "BOTTOMRIGHT", 0, -CLIP_BOTTOM)
+	end
+	clip:SetWidth(WIDTH + CLIP_OUT)
+end
+
+-- In its zone: wholly out of it, on the sheet's side, when the slide begins; as far out as the slide has gone.
 local function Anchor()
 	local hidden = (1 - progress) * WIDTH
 	side:ClearAllPoints()
 	if side.onLeft then
-		side:SetPoint("TOPRIGHT", owner, "TOPLEFT", hidden, 0)
-		side:SetPoint("BOTTOMRIGHT", owner, "BOTTOMLEFT", hidden, 0)
+		side:SetPoint("TOPRIGHT", clip, "TOPRIGHT", hidden, -CLIP_TOP)
+		side:SetPoint("BOTTOMRIGHT", clip, "BOTTOMRIGHT", hidden, CLIP_BOTTOM)
 	else
-		side:SetPoint("TOPLEFT", owner, "TOPRIGHT", -hidden, 0)
-		side:SetPoint("BOTTOMLEFT", owner, "BOTTOMRIGHT", -hidden, 0)
+		side:SetPoint("TOPLEFT", clip, "TOPLEFT", -hidden, -CLIP_TOP)
+		side:SetPoint("BOTTOMLEFT", clip, "BOTTOMLEFT", -hidden, CLIP_BOTTOM)
 	end
 	side:SetWidth(WIDTH)
-end
-
--- Under the sheet all along: lower than it and all it holds, the game's frame edges (drawn at their own high level) lowered too.
-local function Under()
-	local level = math.max(0, (owner:GetFrameLevel() or 1) - 6)
-	side:SetFrameLevel(level)
-	local art = side.gameArt
-	if art then
-		art:SetFrameLevel(level)
-		if art.GetChildren then
-			for _, child in ipairs({ art:GetChildren() }) do child:SetFrameLevel(level + 1) end
-		end
-	end
-	if side.closeButton then side.closeButton:SetFrameLevel(level + 10) end
 end
 
 local function Drive(_, elapsed)
@@ -863,8 +868,8 @@ end
 
 local function Come(instant)
 	local fresh = not side:IsShown()
-	Under()
 	Place()
+	PlaceClip()
 	if instant then
 		progress = 1
 		Still()
@@ -900,7 +905,8 @@ local function CheckLook()
 			end
 		end
 		retired = retired + 1
-		side, page, snapshot = nil, nil, nil
+		if clip then clip:Hide() end
+		clip, side, page, snapshot = nil, nil, nil, nil
 	end
 	if not tabs and owner and D and Skin.Icon and not InCombatLockdown() then MakeTabs() end
 end
@@ -944,6 +950,7 @@ end
 function ns.SideIsOpen() return side ~= nil and side:IsShown() and going >= 0 end
 function ns.SidePage() return ns.SideIsOpen() and page or nil end
 function ns.Side() return side end
+function ns.SideClip() return clip end
 
 -- Closed: slid back behind the sheet's edge (at once when asked, or when nothing moves: Instant).
 function ns.SideClose(instant)
@@ -976,7 +983,7 @@ end
 local function Open(key, sheet, instant)
 	ns.SideAttach(sheet)
 	if not side then Create() end
-	if side:GetParent() ~= owner then side:SetParent(owner) end
+	if clip:GetParent() ~= owner then clip:SetParent(owner) end
 	local fresh = not side:IsShown()
 	ShowPage(key)
 	Come(Instant(instant) or false)
