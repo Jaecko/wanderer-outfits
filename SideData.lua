@@ -13,6 +13,7 @@ local L = ns.L
 
 local W = Wanderer
 local U = W and W.Util
+local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 
 local D = {}
@@ -117,6 +118,45 @@ local function Standing(reaction)
 	return words or Str(rawget(_G, name)) or tostring(reaction)
 end
 
+-- The game's list leaves out what is under a closed header: those are opened to read it all, and put back as they
+-- were (found again by name, the indexes moving), so the game's own window keeps no trace. Gives the function
+-- that puts them back. closedOf(header), keyOf(header), open() (all of them), close(index).
+local function OpenHeaders(count, info, closedOf, keyOf, open, close)
+	local closed = {}
+	for index = 1, Num(Safe(count), 0) do
+		local header = Table(Safe(info, index))
+		if header and header.isHeader and closedOf(header) then closed[#closed + 1] = keyOf(header) end
+	end
+	if closed[1] then open() end
+	return function()
+		for at = #closed, 1, -1 do
+			for index = 1, Num(Safe(count), 0) do
+				local header = Table(Safe(info, index))
+				if header and header.isHeader and keyOf(header) == closed[at] and not closedOf(header) then
+					close(index)
+					break
+				end
+			end
+		end
+	end
+end
+
+local function OpenFactions()
+	local api = C_Reputation
+	if not (api and api.GetNumFactions and api.GetFactionDataByIndex) then return function() end end
+	return OpenHeaders(api.GetNumFactions, api.GetFactionDataByIndex, function(h) return h.isCollapsed == true end,
+		function(h) return Num(h.factionID, 0) ~= 0 and Num(h.factionID) or h.name end,
+		function() if api.ExpandAllFactionHeaders then Safe(api.ExpandAllFactionHeaders) end end,
+		function(index) if api.CollapseFactionHeader then Safe(api.CollapseFactionHeader, index) end end)
+end
+
+-- An action on a faction: its list opened, its index found again, the list put back.
+local function Acting(fn)
+	local restore = OpenFactions()
+	pcall(fn)
+	restore()
+end
+
 local function FactionAt(id)
 	local api = C_Reputation
 	if not (api and api.GetNumFactions and api.GetFactionDataByIndex) then return nil end
@@ -126,19 +166,10 @@ local function FactionAt(id)
 	end
 end
 
--- Every faction, the headers opened (the game's list leaves out those under a closed header: opened here once, ours
--- being the fold that matters).
+-- Every faction, read with the headers opened (OpenFactions, by the caller).
 local function Factions()
 	local api = C_Reputation
 	if not (api and api.GetNumFactions and api.GetFactionDataByIndex) then return nil end
-	local function Collapsed()
-		for index = 1, Num(Safe(api.GetNumFactions), 0) do
-			local data = Table(Safe(api.GetFactionDataByIndex, index))
-			if data and data.isHeader and data.isCollapsed then return true end
-		end
-		return false
-	end
-	if Collapsed() and api.ExpandAllFactionHeaders then Safe(api.ExpandAllFactionHeaders) end
 	local list = {}
 	for index = 1, Num(Safe(api.GetNumFactions), 0) do
 		local data = Table(Safe(api.GetFactionDataByIndex, index))
@@ -245,20 +276,26 @@ local function FactionEntry(item)
 	if rep.SetWatchedFactionByIndex then
 		local watched = data.isWatched
 		actions[#actions + 1] = { label = watched and L.SIDE_UNWATCH or L.SIDE_WATCH, tip = L.SIDE_WATCH_TIP, run = function()
-			local now = FactionAt(id)
-			if now then Safe(rep.SetWatchedFactionByIndex, watched and 0 or now) end
+			Acting(function()
+				local now = FactionAt(id)
+				if now then Safe(rep.SetWatchedFactionByIndex, watched and 0 or now) end
+			end)
 		end }
 	end
 	if rep.SetFactionActive and data.canSetInactive then
 		actions[#actions + 1] = { label = active and L.SIDE_SET_INACTIVE or L.SIDE_SET_ACTIVE, tip = L.SIDE_INACTIVE_TIP, run = function()
-			local now = FactionAt(id)
-			if now then Safe(rep.SetFactionActive, now, not active) end
+			Acting(function()
+				local now = FactionAt(id)
+				if now then Safe(rep.SetFactionActive, now, not active) end
+			end)
 		end }
 	end
 	if rep.ToggleFactionAtWar and data.canToggleAtWar and not data.isHeader then
 		actions[#actions + 1] = { label = data.atWarWith and L.SIDE_PEACE or L.SIDE_WAR, tip = L.SIDE_WAR_TIP, run = function()
-			local now = FactionAt(id)
-			if now then Safe(rep.ToggleFactionAtWar, now) end
+			Acting(function()
+				local now = FactionAt(id)
+				if now then Safe(rep.ToggleFactionAtWar, now) end
+			end)
 		end }
 	end
 	if C_Reputation.IsMajorFaction and Clean(Safe(C_Reputation.IsMajorFaction, id)) == true then
@@ -273,8 +310,9 @@ D.pages.reputation = {
 	events = { "UPDATE_FACTION", "QUEST_LOG_UPDATE", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED", "MAJOR_FACTION_UNLOCKED" },
 	search = L.SIDE_SEARCH_REPUTATION,
 	Read = function()
+		local restore = OpenFactions()
 		local list = Factions()
-		if not list then return { groups = {}, figures = {}, empty = L.SIDE_UNAVAILABLE } end
+		if not list then restore() return { groups = {}, figures = {}, empty = L.SIDE_UNAVAILABLE } end
 		local groups, byKey, current, inactive, mine = {}, {}, nil, { key = "inactive", title = L.SIDE_INACTIVE, folded = true, entries = {} }, {}
 		local near, atWar, exalted, total = 0, 0, 0, 0
 		local function Open(item)
@@ -305,6 +343,7 @@ D.pages.reputation = {
 			end
 		end
 		groups[#groups + 1] = inactive
+		restore()
 		local watched = Table(C_Reputation.GetWatchedFactionData and Safe(C_Reputation.GetWatchedFactionData))
 		return { groups = groups, mine = mine, figures = {
 			{ label = L.SIDE_FIG_ON_BAR, value = watched and Str(watched.name) or "-", tip = watched and L.SIDE_FIG_ON_BAR_TIP or L.SIDE_FIG_ON_BAR_NONE },
@@ -316,6 +355,26 @@ D.pages.reputation = {
 }
 
 -- Currencies ---------------------------------------------------------------------------------------------------
+
+local function OpenCurrencies()
+	local api = C_CurrencyInfo
+	if not (api and api.GetCurrencyListSize and api.GetCurrencyListInfo and api.ExpandCurrencyList) then return function() end end
+	return OpenHeaders(api.GetCurrencyListSize, api.GetCurrencyListInfo, function(h) return h.isHeaderExpanded == false end,
+		function(h) return h.name end,
+		function()
+			-- (one by one: the indexes move)
+			for _ = 1, 40 do
+				local closed
+				for index = 1, Num(Safe(api.GetCurrencyListSize), 0) do
+					local info = Table(Safe(api.GetCurrencyListInfo, index))
+					if info and info.isHeader and info.isHeaderExpanded == false then closed = index break end
+				end
+				if not closed then break end
+				Safe(api.ExpandCurrencyList, closed, true)
+			end
+		end,
+		function(index) Safe(api.ExpandCurrencyList, index, false) end)
+end
 
 local function CurrencyAt(id)
 	local api = C_CurrencyInfo
@@ -377,8 +436,9 @@ local function CurrencyEntry(info)
 	local shown = info.isShowInBackpack == true
 	if api.SetCurrencyBackpack then
 		actions[#actions + 1] = { label = shown and L.SIDE_BACKPACK_OFF or L.SIDE_BACKPACK_ON, tip = L.SIDE_BACKPACK_TIP, run = function()
+			local restore = OpenCurrencies()
 			local now = CurrencyAt(id)
-			if not now then return end
+			if not now then return restore() end
 			if not shown then
 				-- (the backpack shows only so many: said, never silently refused)
 				local count = 0
@@ -386,15 +446,21 @@ local function CurrencyEntry(info)
 					local one = Table(Safe(api.GetCurrencyListInfo, at))
 					if one and not one.isHeader and one.isShowInBackpack then count = count + 1 end
 				end
-				if count >= BackpackMost() then return W.Print(L.SIDE_BACKPACK_FULL:format(BackpackMost())) end
+				if count >= BackpackMost() then
+					restore()
+					return W.Print(L.SIDE_BACKPACK_FULL:format(BackpackMost()))
+				end
 			end
 			Safe(api.SetCurrencyBackpack, now, not shown)
+			restore()
 		end }
 	end
 	if api.SetCurrencyUnused then
 		actions[#actions + 1] = { label = entry.inactive and L.SIDE_SET_ACTIVE or L.SIDE_SET_INACTIVE, tip = L.SIDE_CURRENCY_INACTIVE_TIP, run = function()
+			local restore = OpenCurrencies()
 			local now = CurrencyAt(id)
 			if now then Safe(api.SetCurrencyUnused, now, not entry.inactive) end
+			restore()
 		end }
 	end
 	if info.isAccountTransferable then actions[#actions + 1] = GameLink("TokenFrame", L.SIDE_TRANSFER, L.SIDE_TRANSFER_TIP) end
@@ -415,16 +481,8 @@ D.pages.currency = {
 			and api.IsAccountCharacterCurrencyDataReady and Clean(Safe(api.IsAccountCharacterCurrencyDataReady)) ~= true then
 			return { groups = {}, figures = {}, loading = true, empty = L.SIDE_LOADING }
 		end
-		-- (every header opened, our own fold being the one that matters)
-		for _ = 1, 40 do
-			local closed
-			for index = 1, Num(Safe(api.GetCurrencyListSize), 0) do
-				local info = Table(Safe(api.GetCurrencyListInfo, index))
-				if info and info.isHeader and info.isHeaderExpanded == false then closed = index break end
-			end
-			if not (closed and api.ExpandCurrencyList) then break end
-			Safe(api.ExpandCurrencyList, closed, true)
-		end
+		-- (every header opened to read, put back as they were: our own fold being the one that matters)
+		local restore = OpenCurrencies()
 		local groups, current, inactive, mine = {}, nil, { key = "inactive", title = L.SIDE_INACTIVE, folded = true, entries = {} }, {}
 		local onBag, capped = 0, 0
 		for index = 1, Num(Safe(api.GetCurrencyListSize), 0) do
@@ -448,9 +506,10 @@ D.pages.currency = {
 			end
 		end
 		groups[#groups + 1] = inactive
+		restore()
 		local left = Left(WeekLeft())
 		return { groups = groups, mine = mine, figures = {
-			{ label = L.SIDE_FIG_MONEY, value = U.Coins(money, true), tip = L.SIDE_FIG_MONEY_TIP },
+			{ label = L.SIDE_FIG_MONEY, value = U.Coins(money, Skin.COLORS.text), tip = L.SIDE_FIG_MONEY_TIP },
 			{ label = L.SIDE_FIG_BACKPACK, value = onBag .. " / " .. BackpackMost(), tip = L.SIDE_FIG_BACKPACK_TIP },
 			{ label = L.SIDE_FIG_CAPPED, value = tostring(capped), tip = L.SIDE_FIG_CAPPED_TIP },
 			{ label = L.SIDE_FIG_RESET, value = left or "-", tip = L.SIDE_FIG_RESET_TIP },
@@ -513,16 +572,21 @@ D.pages.skills = {
 	Read = function()
 		local api = C_SkillInfo
 		if not (api and api.GetNumSkillLines and api.GetSkillLineInfo) then return { groups = {}, figures = {}, empty = L.SIDE_UNAVAILABLE } end
-		-- (every header opened: one by one, the indexes moving)
-		for _ = 1, 40 do
-			local closed
-			for index = 1, Num(Safe(api.GetNumSkillLines), 0) do
-				local info = Table(Safe(api.GetSkillLineInfo, index))
-				if info and info.isHeader and info.isCollapsed then closed = index break end
-			end
-			if not (closed and api.ExpandSkillHeader) then break end
-			Safe(api.ExpandSkillHeader, closed)
-		end
+		-- (every header opened to read, one by one, the indexes moving; put back as they were after)
+		local restore = OpenHeaders(api.GetNumSkillLines, api.GetSkillLineInfo, function(h) return h.isCollapsed == true end,
+			function(h) return h.name end,
+			function()
+				for _ = 1, 40 do
+					local closed
+					for index = 1, Num(Safe(api.GetNumSkillLines), 0) do
+						local info = Table(Safe(api.GetSkillLineInfo, index))
+						if info and info.isHeader and info.isCollapsed then closed = index break end
+					end
+					if not (closed and api.ExpandSkillHeader) then break end
+					Safe(api.ExpandSkillHeader, closed)
+				end
+			end,
+			function(index) if api.CollapseSkillHeader then Safe(api.CollapseSkillHeader, index) end end)
 		local groups, current, mine = {}, nil, {}
 		local count, maxed, behind = 0, 0, 0
 		for index = 1, Num(Safe(api.GetNumSkillLines), 0) do
@@ -548,6 +612,7 @@ D.pages.skills = {
 				end
 			end
 		end
+		restore()
 		return { groups = groups, mine = mine, figures = {
 			{ label = L.SIDE_FIG_SKILLS, value = tostring(count), tip = L.SIDE_FIG_SKILLS_TIP },
 			{ label = L.SIDE_FIG_MAXED, value = maxed .. " / " .. count, tip = L.SIDE_FIG_MAXED_TIP },

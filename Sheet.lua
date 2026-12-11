@@ -1073,6 +1073,8 @@ end
 -- One of the game's pages (reputation, currency...): the game's sheet comes back on it.
 function ns.SheetOpenPage(page)
 	Log("click " .. tostring(page))
+	-- (the page in Wanderer's side pane, beside the sheet; the game's own window only when the pane cannot: Side.lua)
+	if ns.SideToggle and ns.SideToggle(page) then return end
 	if API("ToggleCharacter") then Safe(API("ToggleCharacter"), page) end
 	-- (the game refused, its equipment page is still there: nothing closes, Wanderer's sheet stays as it is)
 	local target = rawget(_G, page)
