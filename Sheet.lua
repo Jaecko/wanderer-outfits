@@ -83,6 +83,8 @@ local function DollShown()
 	return sheet ~= nil and sheet:IsShown() and doll ~= nil and doll:IsShown() and true or false
 end
 local function Away() return On() and not GameChosen() and DollShown() end
+-- A line of the sheet's log (/wanderer fiche dump) when it is on.
+local function Log(step) if U.SheetLog then U.SheetLog(step) end end
 ns.SheetAway = Away
 
 local function Fighting()
@@ -998,6 +1000,7 @@ ns.DrawSheet = Draw
 -- Wanderer's sheet or the game's, as wanted now: called whenever the game's opens, closes or changes its page.
 local function Sync()
 	if not hooked then return end
+	Log("sync")
 	if placeGame then placeGame() end
 	if Away() then
 		if not window then ns.CreateSheet() end
@@ -1016,6 +1019,7 @@ local function Sync()
 		leaving = false
 	end
 	if reopen then reopen:SetShown(On() and GameChosen() and DollShown()) end
+	Log("synced")
 end
 ns.SheetSync = Sync
 
@@ -1068,7 +1072,11 @@ end
 
 -- One of the game's pages (reputation, currency...): the game's sheet comes back on it.
 function ns.SheetOpenPage(page)
+	Log("click " .. tostring(page))
 	if API("ToggleCharacter") then Safe(API("ToggleCharacter"), page) end
+	-- (the game refused, its equipment page is still there: nothing closes, Wanderer's sheet stays as it is)
+	local target = rawget(_G, page)
+	if DollShown() and page ~= "PaperDollFrame" and not (target and target.IsShown and target:IsShown()) then return Log("refused") end
 	Sync()
 end
 
@@ -1324,6 +1332,7 @@ function ns.CreateSheet()
 	window.events:SetScript("OnEvent", OnEvent)
 	drawSoon = U.Debounce(0.1, Draw)
 	window:HookScript("OnShow", function(self)
+		Log("show")
 		self:SetScale(Skin.FitScale(self))
 		Listen(true)
 		self.model:Look()

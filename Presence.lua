@@ -142,6 +142,15 @@ local function Taken()
 	return taken
 end
 
+-- An item's name for a notice: the game's, else the one Wanderer kept, else "..." while it comes (Wanderer's
+-- Util.ItemLabel; an older Wanderer: asked for here); never its number.
+local function ItemLabel(id)
+	if U.ItemLabel then return (U.ItemLabel(id)) end
+	local name = U.ItemName(id)
+	if not name then U.LoadItem(id) end
+	return name or "..."
+end
+
 -- Pieces made for a moment you carry or wear, no outfit taking them, never suggested to this character: one notice.
 function ns.Suggest()
 	if not On("suggest") or ns.OtherSwaps() or InCombatLockdown() then return end
@@ -163,7 +172,7 @@ function ns.Suggest()
 			if not taken[id] then
 				told[id] = true
 				local piece = MOMENT_PIECES[id]
-				local name = U.ItemName(id) or ("#" .. id)
+				local name = ItemLabel(id)
 				W.Toast(L.SUGGEST_TITLE, L.SUGGEST_TEXT:format(name, L["WHEN_" .. piece.kind:upper()]),
 					{ kind = "outfits", kindName = L.ADDON, icon = U.ItemIcon(id), hint = L.SUGGEST_HINT,
 						onClick = WhileOn(function() ns.MakeFromPiece(id) end), still = Shown })
