@@ -23,6 +23,12 @@ local Safe = U and U.Safe
 local secure = setmetatable({}, { __mode = "k" }) -- button -> its target: function() -> the game's button to click, or nil
 local later = false -- attributes waiting for the end of a fight
 
+-- Whether the game acts on the press of a key (else on its release): its setting, the half of a press its buttons answer.
+function ns.UseKeyDown()
+	local value = Safe(GetCVar, "ActionButtonUseKeyDown")
+	return value == true or value == 1 or value == "1"
+end
+
 -- The game's button that opens its character frame (a click on it is a press of the key of the sheet).
 function ns.GameOpener()
 	return rawget(_G, "CharacterMicroButton")
@@ -65,7 +71,12 @@ function ns.SecureButton(name, parent, target, post)
 	if not ok or not button then return nil end
 	button:RegisterForClicks("AnyUp", "AnyDown")
 	secure[button] = target
-	button:SetScript("PostClick", function(self, ...) if post then post(self, ...) end end)
+	-- A secure button registered for both halves of a press (the game decides which one acts: its cvar ActionButtonUseKeyDown)
+	-- gets our PostClick for both: ours acts on that one half only, never twice for one press.
+	button:SetScript("PostClick", function(self, which, down)
+		if down ~= nil and (down and true or false) ~= ns.UseKeyDown() then return end
+		if post then post(self, which, down) end
+	end)
 	ns.SecureSet(button)
 	return button
 end
