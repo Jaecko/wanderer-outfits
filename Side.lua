@@ -1,0 +1,675 @@
+local _, ns = ...
+local L = ns.L
+
+-- The side pane of Wanderer's character sheet: the game's reputation, currency, skills, PvP and statistics pages in
+-- Wanderer's own window beside the sheet (the sheet stays open), never through the game's frames. One page at a time
+-- under tabs, the same way on each: a band of key figures, a search, the pinned lines first, the lines in groups
+-- that fold, a bar and a value on each, and under them the detail of the line chosen with what can be done to it.
+-- What the pane remembers is this character's (WandererOutfitsDB.side): the page, the pins, the folded groups, the
+-- place in each list, the line chosen. Its data: SideData.lua.
+--
+-- How the sheet joins it (Sheet.lua):
+--   ns.SideToggle(page) the sheet's foot links: the page, its link again closing it (page: a key of ours, or the
+--     game's frame name, "ReputationFrame"); true when it is handled, false when the pane cannot be (the sheet is not
+--     shown, Outfits is off, the game's character panel is turned off): the game's own page then, as before
+--   ns.SideOpen(page), ns.SideClose(), ns.SideIsOpen(), ns.SidePage(), ns.SideAttach(sheetFrame)
+-- The pane closes with the sheet by itself (a hook on its hiding, made at the first opening or by SideAttach).
+
+local W = Wanderer
+local U = W and W.Util
+local Skin = W and W.Skin
+local Safe, Clean = U and U.Safe, U and U.Clean
+local D = ns.SideData
+
+local WIDTH, GAP = 360, 4
+local ROW = 44 -- a line of the list
+local VALUE = 104 -- its value, at the right
+local DETAIL = 150 -- the detail under the list
+local BAND = 38 -- the key figures
+local NAME = "WandererOutfitsSide"
+
+local side, owner, page, snapshot, picked
+local search = ""
+local flat = {} -- what the list shows now: headers and lines
+local hooked = setmetatable({}, { __mode = "k" })
+local soon, slowSoon, refresh
+
+local function On()
+	local settings = ns.Settings and ns.Settings()
+	return settings and settings.enabled and true or false
+end
+
+-- (the game's rule that turns its character panel off: its pages are not ours to show either)
+local function PanelOff()
+	local rules, enum = rawget(_G, "C_GameRules"), rawget(_G, "Enum")
+	local rule = enum and enum.GameRule and enum.GameRule.CharacterPanelDisabled
+	return rule and rules and rules.IsGameRuleActive and Clean(Safe(rules.IsGameRuleActive, rule)) == true or false
+end
+
+-- What the pane remembers, for this character.
+local function Mem()
+	local db = ns.DB()
+	db.side = type(db.side) == "table" and db.side or {}
+	for _, part in ipairs({ "pins", "fold", "scroll", "pick" }) do
+		if type(db.side[part]) ~= "table" then db.side[part] = {} end
+	end
+	return db.side
+end
+local function PageMem(part, key)
+	local all = Mem()[part]
+	all[key] = type(all[key]) == "table" and all[key] or {}
+	return all[key]
+end
+
+-- Reading ----------------------------------------------------------------------------------------------------------
+
+local function Read(key)
+	local ok, snap = pcall(function() return D.pages[key].Read() end)
+	if not ok or type(snap) ~= "table" then snap = { groups = {}, figures = {}, empty = L.SIDE_UNAVAILABLE } end
+	snap.groups, snap.figures = snap.groups or {}, snap.figures or {}
+	if snap.mine then D.Remember(key, snap.mine) end
+	return snap
+end
+
+local function Find(id)
+	if not (snapshot and id) then return nil end
+	for _, group in ipairs(snapshot.groups) do
+		for _, entry in ipairs(group.entries) do
+			if entry.id == id then return entry, group end
+		end
+	end
+end
+
+-- The lines and headers for the list, from the page read: the pinned first, a group under its header unless folded;
+-- a search shows every line it finds, folded or not, each saying its group.
+local function Compose()
+	flat = {}
+	if not snapshot then return end
+	local folds, pins = PageMem("fold", page), PageMem("pins", page)
+	local query = U.Fold(search)
+	local searching = query ~= ""
+	local pinned, groups = {}, {}
+	for _, group in ipairs(snapshot.groups) do
+		local kept = {}
+		for _, entry in ipairs(group.entries) do
+			if not searching or U.Matches(entry.name .. " " .. group.title, query, true) then
+				if pins[entry.id] then pinned[#pinned + 1] = entry else kept[#kept + 1] = entry end
+			end
+		end
+		if kept[1] then groups[#groups + 1] = { key = group.key, title = group.title, entries = kept, folded = group.folded } end
+	end
+	local function Add(key, title, entries, folded)
+		flat[#flat + 1] = { header = title .. " (" .. #entries .. ")", groupKey = key, folded = folded }
+		if folded then return end
+		for _, entry in ipairs(entries) do flat[#flat + 1] = entry end
+	end
+	if pinned[1] then Add("*pin", L.SIDE_PINNED, pinned, not searching and folds["*pin"] == true) end
+	for _, group in ipairs(groups) do
+		local folded = false
+		if not searching then
+			folded = folds[group.key]
+			if folded == nil then folded = group.folded == true end
+		end
+		Add(group.key, group.title, group.entries, folded)
+	end
+	-- (the words under the name: what comes next; in a search, its group first)
+	for _, entry in ipairs(flat) do
+		if not entry.header then
+			local _, group = Find(entry.id)
+			entry.shownNext = searching and group and entry.next and (group.title .. " · " .. entry.next) or (searching and group and group.title) or entry.next
+			entry.tipBase = entry.tipBase or entry.tip or {}
+			local base = {}
+			for _, line in ipairs(entry.tipBase) do base[#base + 1] = line end
+			base[#base + 1] = pins[entry.id] and L.SIDE_UNPIN_HINT or L.SIDE_PIN_HINT
+			entry.tipShown = base
+			if entry.dim and not entry.color then entry.grey = true end
+		end
+	end
+end
+
+-- The list --------------------------------------------------------------------------------------------------------
+
+local function ToggleFold(header)
+	local folds = PageMem("fold", page)
+	local now = header.folded
+	folds[header.groupKey] = not now
+	Compose()
+	side.list.offset = math.min(side.list.offset, math.max(0, #flat - side.list.count))
+	ns.SideDraw()
+end
+
+local function Pins() return PageMem("pins", page) end
+
+local function TogglePin(entry)
+	if not (entry and entry.id) then return end
+	local pins = Pins()
+	if pins[entry.id] then pins[entry.id] = nil else pins[entry.id] = true end
+	Skin.Play("mark")
+	Compose()
+	ns.SideDraw()
+end
+
+local function Choose(entry)
+	picked = entry and entry.id or nil
+	Mem().pick[page] = picked
+	ns.SideDraw()
+end
+
+local GREY = { 0.6, 0.6, 0.62 }
+local RED = { 0.94, 0.54, 0.49 }
+
+-- A line of the list drawn beyond what the kit's table does: its words under its name, its bar, a star when it is
+-- pinned; a header with its fold sign.
+local function Dress(row, entry)
+	local header = entry and entry.header ~= nil
+	row.padIgnored = header and true or nil
+	row.fold:SetShown(header)
+	row.sign:SetShown(header)
+	row.pin:SetShown(not header and entry ~= nil and Pins()[entry.id] == true)
+	row.bar:SetShown(false)
+	row.next:SetShown(false)
+	if not entry then return end
+	if header then
+		row.header:ClearAllPoints()
+		row.header:SetPoint("LEFT", row, "LEFT", 28, 0)
+		if not Skin.FoldSign(row.sign, entry.folded) then
+			Skin.SetGlyph(row.sign, entry.folded and "chevron" or "down")
+			row.sign:SetSize(10, 10)
+			local c = Skin.COLORS.label
+			row.sign:SetVertexColor(c[1], c[2], c[3])
+		end
+		return
+	end
+	local margin = Skin.SCROLL_WIDTH + VALUE + 14
+	row.name:ClearAllPoints()
+	row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 0)
+	row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -margin, -5)
+	local color = entry.color or (entry.grey and GREY)
+	if color then row.name:SetTextColor(color[1], color[2], color[3]) end
+	row.cells.value:SetTextColor(color and color[1] or 1, color and color[2] or 1, color and color[3] or 1)
+	row.next:SetText(entry.shownNext or "")
+	row.next:SetShown(entry.shownNext ~= nil and entry.shownNext ~= "")
+	if entry.share ~= nil then
+		row.bar:Set(entry.share)
+		local c = entry.share >= 1 and Skin.COLORS.good or Skin.COLORS.gold
+		if entry.color == RED then c = RED end
+		row.bar.fill:SetColorTexture(c[1], c[2], c[3], 0.9)
+		row.bar:SetShown(true)
+	end
+end
+
+local function DrawList()
+	local list = side.list
+	list:Clamp(#flat)
+	local offset = list.offset
+	if search == "" then Mem().scroll[page] = offset end
+	for index, row in ipairs(list.rows) do
+		local entry = flat[offset + index]
+		if entry and index <= list.count then
+			if entry.header then
+				row:Fill(entry, false)
+			else
+				entry.tip = entry.tipShown or entry.tip
+				row:Fill(entry, entry.id == picked, { value = entry.value or "" })
+			end
+		else
+			row:Fill(nil)
+		end
+		Dress(row, row.entry)
+	end
+	local empty = list.empty
+	if flat[1] then
+		empty:Hide()
+	else
+		empty:SetText(snapshot and (search ~= "" and L.SIDE_NO_MATCH or snapshot.empty) or "")
+		empty:Show()
+	end
+end
+
+-- The key figures --------------------------------------------------------------------------------------------------
+
+local function DrawBand()
+	local figures = snapshot and snapshot.figures or {}
+	-- (a pinned statistic joins the figures of its page: what you follow, at a glance)
+	local list = {}
+	for _, fig in ipairs(figures) do list[#list + 1] = fig end
+	if snapshot and snapshot.pinsInBand then
+		for id in pairs(Pins()) do
+			local entry = Find(id)
+			if entry and #list < 4 then list[#list + 1] = { label = entry.name, value = entry.value, tip = entry.name } end
+		end
+	end
+	local count = math.min(4, #list)
+	local width = (side.band:GetWidth() > 10 and side.band:GetWidth() or WIDTH - 40) / math.max(1, count)
+	for index, slot in ipairs(side.figures) do
+		local fig = list[index]
+		slot:SetShown(fig ~= nil and index <= count)
+		if fig then
+			slot:ClearAllPoints()
+			slot:SetPoint("TOPLEFT", side.band, "TOPLEFT", (index - 1) * width, 0)
+			slot:SetSize(width - 6, BAND)
+			slot.label:SetText(Skin.GameWindows() and fig.label or U.Upper(fig.label))
+			slot.value:SetText(fig.value or "")
+			slot.tip = { fig.label, { fig.value or "", 1, 1, 1 }, fig.tip and { fig.tip, 0.7, 0.7, 0.7 } or nil }
+		end
+	end
+end
+
+-- The detail --------------------------------------------------------------------------------------------------------
+
+local function Others(entry)
+	local others = D.Others(page, entry.id)
+	if not others[1] then return nil, nil end
+	local parts, all = {}, {}
+	for index, one in ipairs(others) do
+		local line = one.name .. " : " .. one.text
+		all[#all + 1] = line
+		if index <= 2 then parts[#parts + 1] = line end
+	end
+	local text = L.SIDE_OTHERS_LINE:format(table.concat(parts, " · ")) .. (#others > 2 and (" " .. L.SIDE_OTHERS_MORE:format(#others - 2)) or "")
+	table.insert(all, 1, L.SIDE_OTHERS_TITLE)
+	return text, all
+end
+
+local function Actions(entry)
+	local list = {}
+	local pinned = Pins()[entry.id] == true
+	list[1] = { label = Skin.GlyphText("star", pinned and "gold" or "label", 12) .. " " .. (pinned and L.SIDE_UNPIN or L.SIDE_PIN), tip = L.SIDE_PIN_TIP,
+		run = function() TogglePin(entry) end, local_ = true }
+	for _, action in ipairs(entry.detail and entry.detail.actions or {}) do list[#list + 1] = action end
+	return list
+end
+
+local function DrawDetail()
+	local detail = side.detail
+	local entry = Find(picked)
+	detail.empty:SetShown(entry == nil)
+	for _, part in ipairs({ detail.title, detail.value, detail.bar, detail.next, detail.text, detail.others }) do part:SetShown(entry ~= nil) end
+	detail.othersTip:SetShown(false)
+	detail.textTip:SetShown(false)
+	for _, button in ipairs(detail.buttons) do button:Hide() end
+	if not entry then return end
+	detail.title:SetText(entry.name or "")
+	if entry.color then detail.title:SetTextColor(entry.color[1], entry.color[2], entry.color[3]) else detail.title:SetTextColor(Skin.COLORS.gold[1], Skin.COLORS.gold[2], Skin.COLORS.gold[3]) end
+	detail.value:SetText(entry.value or "")
+	detail.bar:SetShown(entry.share ~= nil)
+	if entry.share ~= nil then
+		detail.bar:Set(entry.share)
+		local c = entry.share >= 1 and Skin.COLORS.good or Skin.COLORS.gold
+		detail.bar.fill:SetColorTexture(c[1], c[2], c[3], 0.9)
+	end
+	detail.next:SetText(entry.next or "")
+	local lines = entry.detail and entry.detail.lines or {}
+	local text = table.concat(lines, "\n")
+	detail.text:SetText(text)
+	detail.textTip.lines = #text > 120 and { entry.name, { text, 1, 1, 1 } } or nil
+	detail.textTip:SetShown(detail.textTip.lines ~= nil)
+	local others, all = nil, nil
+	if entry.detail and entry.detail.others then others, all = Others(entry) end
+	detail.others:SetText(others or "")
+	detail.others:SetShown(others ~= nil)
+	detail.othersTip.lines = all
+	detail.othersTip:SetShown(all ~= nil)
+	-- The actions, in as many lines as they need.
+	local x, y = 0, 0
+	local avail = detail:GetWidth() > 10 and detail:GetWidth() or (WIDTH - 40)
+	for index, action in ipairs(Actions(entry)) do
+		local button = detail.buttons[index]
+		if not button then
+			button = Skin.SmallButton(detail, "", function(self)
+				local run = self.action and self.action.run
+				if not run then return end
+				run()
+				-- (what the game did, read again once it has answered; a pin is ours, drawn already)
+				if not self.action.local_ then C_Timer.After(0.1, refresh) end
+			end, function(self) return self.action and self.action.tip end)
+			button.padTip = nil
+			detail.buttons[index] = button
+		end
+		button.action = action
+		local label = action.label
+		if action.game then label = label .. " " .. Skin.GlyphText("chevron", "label") end
+		button:SetLabel(label)
+		if x > 0 and x + button:GetWidth() > avail then x, y = 0, y + 26 end
+		button:ClearAllPoints()
+		button:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", x, -y)
+		button:Show()
+		x = x + button:GetWidth() + 6
+	end
+	-- (a second line of buttons lifts the words above it)
+	detail.text:ClearAllPoints()
+	detail.text:SetPoint("TOPLEFT", detail.next, "BOTTOMLEFT", 0, -4)
+	detail.text:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
+end
+
+-- Drawing everything, in order.
+function ns.SideDraw()
+	if not (side and snapshot) then return end
+	DrawList()
+	DrawBand()
+	DrawDetail()
+end
+
+-- A page ---------------------------------------------------------------------------------------------------------------
+
+local function Listen(key)
+	side.events:UnregisterAllEvents()
+	for _, event in ipairs(D.pages[key].events or {}) do pcall(side.events.RegisterEvent, side.events, event) end
+end
+
+local function FirstLine()
+	for _, entry in ipairs(flat) do
+		if not entry.header then return entry end
+	end
+end
+
+local ticker
+local function Tick(on)
+	if ticker then ticker:Cancel() ticker = nil end
+	if on then ticker = C_Timer.NewTicker(60, function() if side and side:IsVisible() then refresh() end end) end
+end
+
+local function ShowPage(key)
+	if not (side and D.pages[key]) then return end
+	if page and search == "" then Mem().scroll[page] = side.list.offset end
+	page, search = key, ""
+	Mem().page = key
+	side.search:SetText("")
+	if side.search.hint then
+		side.search.hint:SetText(D.pages[key].search or "")
+		side.search.hint:Show()
+	end
+	side.tabs:Select(key)
+	Listen(key)
+	Tick(D.pages[key].ticks)
+	snapshot = Read(key)
+	picked = Mem().pick[key]
+	side.list.offset = tonumber(Mem().scroll[key]) or 0
+	Compose()
+	if not Find(picked) then
+		local first = FirstLine()
+		picked = first and first.id or nil
+	end
+	side.title:SetText(D.pages[key].title())
+	ns.SideDraw()
+end
+
+function refresh()
+	if not (side and side:IsVisible() and page) then return end
+	snapshot = Read(page)
+	Compose()
+	if picked and not Find(picked) then picked = nil end
+	ns.SideDraw()
+end
+ns.SideRefresh = refresh
+
+-- Group to group: the list put at the next (or previous) header, its first line chosen.
+local function Jump(direction)
+	if not (side and side:IsShown()) then return end
+	local offset = side.list.offset
+	local target
+	if direction > 0 then
+		for index = offset + 2, #flat do
+			if flat[index].header then target = index break end
+		end
+	else
+		for index = offset, 1, -1 do
+			if flat[index].header then target = index break end
+		end
+	end
+	if not target then return end
+	side.list.offset = target - 1
+	ns.SideDraw()
+end
+
+local function StepPage(direction)
+	if not (side and side:IsShown()) then return end
+	local at = 1
+	for index, key in ipairs(D.order) do
+		if key == page then at = index end
+	end
+	ShowPage(D.order[(at - 1 + direction) % #D.order + 1])
+end
+
+-- The pane --------------------------------------------------------------------------------------------------------------
+
+local function Create()
+	side = Skin.CreateWindow(NAME, "MEDIUM", owner)
+	side.padTakes = true
+	local margin = Skin.Margin() + 8
+	side:SetWidth(WIDTH)
+	side:EnableMouse(true)
+	side:SetClampedToScreen(true)
+	if Skin.GameWindows() and Skin.GameFrame then Skin.GameFrame(side) end
+	Skin.Sounds(side, Skin.SOUNDS.open, Skin.SOUNDS.close)
+	Skin.CloseButton(side, function() ns.SideClose() end)
+	local _, title = Skin.Header(side, "Wanderer")
+	side.title = title
+	title:SetPoint("RIGHT", side, "RIGHT", -margin - 18, 0)
+	local top = side.gameArt and 12 or (margin + 42)
+	local inner = WIDTH - margin * 2
+
+	-- Tabs.
+	local words = {}
+	for _, key in ipairs(D.order) do words[#words + 1] = { key, D.pages[key].title() } end
+	side.tabs = Skin.Tabs(side, words, function(key) ShowPage(key) end)
+	side.tabs.fit = inner
+	side.tabs:SetPoint("TOPLEFT", side, "TOPLEFT", margin, -top)
+	local rule = Skin.Rule(side, false, 0.16)
+	rule:SetPoint("TOPLEFT", side.tabs, "BOTTOMLEFT", 0, -1)
+	rule:SetPoint("TOPRIGHT", side, "TOPRIGHT", -margin, -(top + 31))
+
+	-- The key figures.
+	side.band = CreateFrame("Frame", nil, side)
+	side.band:SetPoint("TOPLEFT", rule, "BOTTOMLEFT", 0, -8)
+	side.band:SetSize(inner, BAND)
+	side.figures = {}
+	for index = 1, 4 do
+		local slot = CreateFrame("Frame", nil, side.band)
+		slot:EnableMouse(true)
+		slot.padTip = true
+		slot.label = Skin.Caps(slot, "")
+		slot.label:SetPoint("TOPLEFT", slot, "TOPLEFT", 0, 0)
+		slot.label:SetPoint("RIGHT", slot, "RIGHT", 0, 0)
+		slot.label:SetWordWrap(false)
+		slot.value = Skin.Text(slot, "GameFontNormalLarge", "text")
+		slot.value:SetPoint("TOPLEFT", slot.label, "BOTTOMLEFT", 0, -3)
+		slot.value:SetPoint("RIGHT", slot, "RIGHT", 0, 0)
+		slot.value:SetWordWrap(false)
+		Skin.Tooltip(slot, function(self) return self.tip end)
+		slot:Hide()
+		side.figures[index] = slot
+	end
+
+	-- The search.
+	side.search = Skin.CreateInput(side, nil, 40, { hint = "", onChange = function(input)
+		local text = input:GetText() or ""
+		if text == search then return end
+		search = text
+		-- (a search lists from its top; the place kept comes back when it is cleared)
+		side.list.offset = text == "" and (tonumber(Mem().scroll[page]) or 0) or 0
+		Compose()
+		ns.SideDraw()
+	end })
+	side.search:SetPoint("TOPLEFT", side.band, "BOTTOMLEFT", 0, -6)
+	side.search:SetPoint("TOPRIGHT", side.band, "BOTTOMRIGHT", 0, -6)
+
+	-- The list: a kit table (its rows made here: more than the pane holds, Fit takes those that fit).
+	side.list = Skin.Table(side, { width = inner, rows = 16, rowHeight = ROW, titles = false, nameTitle = "",
+		columns = { { key = "value", width = VALUE, justify = "RIGHT" } }, padRight = true, padRightWord = "PIN",
+		onClick = function(entry, mouse)
+			if mouse == "RightButton" then return TogglePin(entry) end
+			Choose(entry)
+		end,
+		onDraw = function() ns.SideDraw() end })
+	side.list:SetPoint("TOPLEFT", side.search, "BOTTOMLEFT", 0, -6)
+	for _, row in ipairs(side.list.rows) do
+		row.next = Skin.Text(row, "GameTooltipTextSmall", "muted")
+		row.next:SetWordWrap(false)
+		row.next:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
+		row.next:SetPoint("RIGHT", row, "RIGHT", -(Skin.SCROLL_WIDTH + VALUE + 14), 0)
+		row.bar = Skin.ProgressLine(row, 3)
+		row.bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", ROW - 8 + 14, 4)
+		row.bar:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -(Skin.SCROLL_WIDTH + VALUE + 14), 4)
+		row.pin = Skin.Glyph(row, "star", 11, "OVERLAY")
+		row.pin:SetPoint("TOPRIGHT", row, "TOPRIGHT", -(Skin.SCROLL_WIDTH + 4), -4)
+		local c = Skin.COLORS.gold
+		row.pin:SetVertexColor(c[1], c[2], c[3])
+		row.pin:Hide()
+		row.sign = row:CreateTexture(nil, "OVERLAY")
+		row.sign:SetPoint("LEFT", row, "LEFT", 8, 0)
+		row.sign:SetSize(10, 10)
+		row.fold = CreateFrame("Button", nil, row)
+		row.fold:SetAllPoints(row)
+		row.fold:SetFrameLevel(row:GetFrameLevel() + 2)
+		row.fold:SetScript("OnClick", function()
+			if row.entry and row.entry.header then
+				Skin.Play("click")
+				ToggleFold(row.entry)
+			end
+		end)
+		row.fold:Hide()
+		row.padTip = nil
+	end
+
+	-- The detail.
+	local detail = CreateFrame("Frame", nil, side)
+	detail:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", margin, margin)
+	detail:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", -margin, margin)
+	detail:SetHeight(DETAIL)
+	side.detail = detail
+	local line = Skin.Rule(detail, false, 0.16)
+	line:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, 0)
+	line:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, 0)
+	detail.empty = Skin.Text(detail, "GameTooltipText", "muted")
+	detail.empty:SetPoint("TOP", detail, "TOP", 0, -50)
+	detail.empty:SetText(L.SIDE_PICK)
+	detail.title = Skin.Text(detail, "GameFontNormal", "gold")
+	detail.title:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -10)
+	detail.title:SetPoint("RIGHT", detail, "RIGHT", -(VALUE + 4), 0)
+	detail.title:SetWordWrap(false)
+	detail.value = Skin.Text(detail, "GameTooltipText", "text")
+	detail.value:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -10)
+	detail.value:SetJustifyH("RIGHT")
+	detail.bar = Skin.ProgressLine(detail, 5)
+	detail.bar:SetPoint("TOPLEFT", detail.title, "BOTTOMLEFT", 0, -6)
+	detail.bar:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -34)
+	detail.next = Skin.Text(detail, "GameTooltipTextSmall", "soft")
+	detail.next:SetPoint("TOPLEFT", detail.bar, "BOTTOMLEFT", 0, -4)
+	detail.next:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
+	detail.next:SetWordWrap(false)
+	detail.text = Skin.Text(detail, "GameTooltipTextSmall", "muted")
+	detail.text:SetPoint("TOPLEFT", detail.next, "BOTTOMLEFT", 0, -4)
+	detail.text:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
+	detail.text:SetJustifyV("TOP")
+	detail.text:SetHeight(40)
+	detail.text:SetMaxLines(3)
+	detail.textTip = CreateFrame("Frame", nil, detail)
+	detail.textTip:SetAllPoints(detail.text)
+	detail.textTip:EnableMouse(true)
+	detail.textTip.padTip = true
+	Skin.Tooltip(detail.textTip, function(self) return self.lines end)
+	detail.others = Skin.Text(detail, "GameTooltipTextSmall", "soft")
+	detail.others:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, 30)
+	detail.others:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
+	detail.others:SetWordWrap(false)
+	detail.othersTip = CreateFrame("Frame", nil, detail)
+	detail.othersTip:SetAllPoints(detail.others)
+	detail.othersTip:EnableMouse(true)
+	detail.othersTip.padTip = true
+	Skin.Tooltip(detail.othersTip, function(self) return self.lines end)
+	detail.buttons = {}
+
+	-- Events: only the page shown listens (registered at each page, gathered by a moment).
+	soon = U.Debounce(0.3, refresh)
+	slowSoon = U.Debounce(1.5, refresh)
+	side.events = CreateFrame("Frame", nil, side)
+	side.events:SetScript("OnEvent", function()
+		if not (page and side:IsVisible()) then return end
+		if D.pages[page].slow then slowSoon() else soon() end
+	end)
+
+	-- The controller: LB and RB turn the pages, LT and RT the groups, B closes this pane only (the sheet stays); A
+	-- chooses a line, Y pins it (the table's right button, said), every figure and hint with a tip of its own.
+	local function Key(name, fn)
+		local button = CreateFrame("Button", name, UIParent)
+		button:SetScript("OnClick", fn)
+		return button
+	end
+	Key("WandererOutfitsSidePreviousPage", function() StepPage(-1) end)
+	Key("WandererOutfitsSideNextPage", function() StepPage(1) end)
+	Key("WandererOutfitsSidePreviousGroup", function() Jump(-1) end)
+	Key("WandererOutfitsSideNextGroup", function() Jump(1) end)
+	Skin.PadWindow(side, { side = true, takes = true, close = function() ns.SideClose() end, actions = {
+		PADLSHOULDER = "CLICK WandererOutfitsSidePreviousPage:LeftButton", PADRSHOULDER = "CLICK WandererOutfitsSideNextPage:LeftButton",
+		PADLTRIGGER = "CLICK WandererOutfitsSidePreviousGroup:LeftButton", PADRTRIGGER = "CLICK WandererOutfitsSideNextGroup:LeftButton" } })
+
+	side:SetScript("OnHide", function(self)
+		if page and search == "" then Mem().scroll[page] = self.list.offset end
+		self.events:UnregisterAllEvents()
+		Tick(false)
+		search = ""
+		Skin.HideTip(self, true)
+	end)
+	if UISpecialFrames then table.insert(UISpecialFrames, NAME) end
+	return side
+end
+
+-- Where the pane stands: beside the sheet, on the side the screen leaves room for.
+local function Place()
+	local height = owner:GetHeight() or 0
+	side.onLeft = Skin.Beside(side, owner, WIDTH, GAP, height)
+	local used = (side.gameArt and 12 or (Skin.Margin() + 8 + 42)) + 31 + 8 + BAND + 6 + 22 + 6
+	side.list:Fit(math.max(ROW, height - used - DETAIL - (Skin.Margin() + 8) - 8))
+end
+
+-- API --------------------------------------------------------------------------------------------------------------------
+
+function ns.SideAttach(sheet)
+	if not sheet then return end
+	owner = sheet
+	if not hooked[sheet] then
+		hooked[sheet] = true
+		sheet:HookScript("OnHide", function() ns.SideClose() end)
+	end
+end
+
+local function KeyOf(name)
+	if not (D and name) then return nil end
+	if D.pages[name] then return name end
+	return D.byFrame[name]
+end
+
+function ns.SideIsOpen() return side ~= nil and side:IsShown() end
+function ns.SidePage() return side and side:IsShown() and page or nil end
+function ns.Side() return side end
+
+function ns.SideClose()
+	if side and side:IsShown() then side:Hide() end
+end
+
+function ns.SideOpen(name)
+	local key = KeyOf(name)
+	if not (key and Skin and Skin.Tabs and Skin.Table and Skin.Beside) then return false end
+	if not On() or PanelOff() then return false end
+	local sheet = ns.Sheet and ns.Sheet()
+	if not (sheet and sheet:IsShown()) then return false end
+	ns.SideAttach(sheet)
+	if not side then Create() end
+	if side:GetParent() ~= owner then side:SetParent(owner) end
+	Place()
+	if not side:IsShown() then side:Show() end
+	ShowPage(key)
+	return true
+end
+
+-- The sheet's links: the page; its link again, closed.
+function ns.SideToggle(name)
+	local key = KeyOf(name)
+	if not key then return false end
+	if side and side:IsShown() and page == key then
+		ns.SideClose()
+		return true
+	end
+	return ns.SideOpen(key)
+end

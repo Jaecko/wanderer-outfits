@@ -453,7 +453,7 @@ D.pages.currency = {
 			{ label = L.SIDE_FIG_MONEY, value = U.Coins(money, true), tip = L.SIDE_FIG_MONEY_TIP },
 			{ label = L.SIDE_FIG_BACKPACK, value = onBag .. " / " .. BackpackMost(), tip = L.SIDE_FIG_BACKPACK_TIP },
 			{ label = L.SIDE_FIG_CAPPED, value = tostring(capped), tip = L.SIDE_FIG_CAPPED_TIP },
-			{ label = L.SIDE_FIG_RESET, value = left or "-", tip = L.SIDE_FIG_RESET_TIP, tick = function() return Left(WeekLeft()) or "-" end },
+			{ label = L.SIDE_FIG_RESET, value = left or "-", tip = L.SIDE_FIG_RESET_TIP },
 		}, empty = L.SIDE_EMPTY_CURRENCY }
 	end,
 }
@@ -632,11 +632,7 @@ D.pages.pvp = {
 		local figures = {
 			{ label = L.SIDE_FIG_RANK, value = rank > 0 and tostring(rank) or "-", tip = RankTitle(rank) },
 			{ label = L.SIDE_FIG_POINTS, value = rank >= topRank and "-" or (Big(points) .. " / " .. Big(threshold)), tip = L.SIDE_FIG_POINTS_TIP },
-			{ label = L.SIDE_FIG_SEASON, value = seasonLeft or (season > 0 and tostring(season) or "-"), tip = L.SIDE_FIG_SEASON_TIP,
-				tick = function()
-					local now = C_SeasonInfo and C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd and Left(Num(Safe(C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd)))
-					return now or "-"
-				end },
+			{ label = L.SIDE_FIG_SEASON, value = seasonLeft or (season > 0 and tostring(season) or "-"), tip = L.SIDE_FIG_SEASON_TIP },
 		}
 		local groups = { { key = "p:rank", title = L.SIDE_PVP_PROGRESS, entries = entries } }
 		if rewards[1] then groups[#groups + 1] = { key = "p:rewards", title = L.SIDE_PVP_REWARDS, entries = rewards } end
