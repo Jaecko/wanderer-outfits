@@ -36,6 +36,9 @@ local flat = {} -- what the list shows now: headers and lines
 local hooked = setmetatable({}, { __mode = "k" })
 local soon, slowSoon, refresh
 local On, PanelOff, retired
+local told, broken = false, nil
+-- The pieces of the kit the pane is made of.
+local PIECES = { "CreateWindow", "Header", "Tabs", "Table", "Beside", "CreateInput", "SmallButton", "ProgressLine", "PadWindow", "Rule", "Caps" }
 local progress, going = 0, 0 -- how far out of the sheet's edge (0 to 1) and where it is going
 local slider = CreateFrame("Frame")
 local function Still()
@@ -65,20 +68,37 @@ local function Usable()
 	return D ~= nil and Skin ~= nil and On() and not PanelOff()
 end
 
+-- Whether the drawer can open now (what SideOpen would not refuse before trying): else the bookmarks click the game's own page.
+local function CanOpen()
+	if not Usable() or broken then return false end
+	for _, piece in ipairs(PIECES) do
+		if not Skin[piece] then return false end
+	end
+	return true
+end
+ns.SideCanOpen = CanOpen
+
 function ns.SidePlaceTabs()
 	if not (tabs and owner) then return end
+	-- (the bookmarks are secure buttons: none placed, shown or hidden in a fight; again at its end)
+	if InCombatLockdown() then
+		tabs.late = true
+		return
+	end
+	tabs.late = nil
 	local drawer = side ~= nil and side:IsShown()
 	local anchor = drawer and side or owner
 	local left = drawer and side.onLeft or leftSide
 	local shown = owner:IsShown() and Usable()
 	local visible = 0
 	for _, tab in ipairs(tabs.order) do
+		if ns.SecureSet then ns.SecureSet(tab) end
 		-- (a page the game does not have: no bookmark)
 		local has = rawget(_G, D.pages[tab.key].frame) ~= nil
 		tab:SetShown(shown and has)
 		if shown and has then
 			visible = visible + 1
-			local out = tab.chosen and 5 or -3
+			local out = tab.chosen and 5 or 0
 			local drop = -(60 + (visible - 1) * (TAB_H + 6))
 			tab:ClearAllPoints()
 			tab.mark:ClearAllPoints()
@@ -98,7 +118,19 @@ end
 local function MakeTabs()
 	tabs = { order = {}, byKey = {}, look = Skin.GameWindows() and true or false }
 	for index, key in ipairs(D.order) do
-		local tab = CreateFrame("Button", nil, owner)
+		-- (a secure button: when the drawer cannot open, its click is the game's own tab's, clean; else only our PostClick)
+		local frame = D.pages[key].frame
+		local function Clicked()
+			Skin.Play("click")
+			-- (the drawer, or the game's own tab clicked by this button before us when it cannot be: the drawer then refuses,
+			-- and says why in the sheet's log)
+			if ns.SheetOpenPage then ns.SheetOpenPage(frame) else ns.SideToggle(frame) end
+		end
+		local tab = ns.SecureButton and ns.SecureButton("WandererOutfitsBookmark" .. key, owner, function() return (not CanOpen()) and ns.GameTab(frame) or nil end, Clicked)
+		if not tab then
+			tab = CreateFrame("Button", nil, owner)
+			tab:SetScript("OnClick", Clicked)
+		end
 		tab:SetSize(TAB_W, TAB_H)
 		tab.key = key
 		-- (never where the controller starts: the sheet's own pieces first)
@@ -108,18 +140,12 @@ local function MakeTabs()
 		if tabs.look then tab.ground:SetColorTexture(0, 0, 0, 0.6) else tab.ground:SetColorTexture(0.05, 0.06, 0.08, 0.92) end
 		tab.icon = Skin.Icon(tab, 30)
 		tab.icon:SetPoint("CENTER", tab, "CENTER", 0, 0)
-		tab.icon:Set(D.pages[key].icon)
+		tab.icon:Set(D.TabIcon(key))
 		tab.mark = tab:CreateTexture(nil, "OVERLAY")
 		local gold = Skin.COLORS.gold
 		tab.mark:SetColorTexture(gold[1], gold[2], gold[3], 1)
 		tab.mark:SetWidth(3)
 		tab.mark:Hide()
-		tab:SetScript("OnClick", function()
-			Skin.Play("click")
-			local frame = D.pages[key].frame
-			-- (the sheet's way: the drawer, or the game's own page when it cannot; the same page again shuts the drawer)
-			if ns.SheetOpenPage then ns.SheetOpenPage(frame) else ns.SideToggle(frame) end
-		end)
 		tab:SetScript("OnEnter", function(self)
 			Skin.ShowTip(self, { D.pages[key].title() }, (side and side:IsShown() and side.onLeft or leftSide) and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
 		end)
@@ -408,7 +434,10 @@ local function DrawDetail()
 	for _, part in ipairs({ detail.title, detail.value, detail.bar, detail.next, detail.text, detail.others }) do part:SetShown(entry ~= nil) end
 	detail.othersTip:SetShown(false)
 	detail.textTip:SetShown(false)
-	for _, button in ipairs(detail.buttons) do button:Hide() end
+	for _, button in ipairs(detail.buttons) do
+		button:Hide()
+		if button.over and not InCombatLockdown() then button.over:Hide() end
+	end
 	if not entry then return end
 	detail.title:SetText(entry.name or "")
 	if entry.color then detail.title:SetTextColor(entry.color[1], entry.color[2], entry.color[3]) else detail.title:SetTextColor(Skin.COLORS.gold[1], Skin.COLORS.gold[2], Skin.COLORS.gold[3]) end
@@ -455,6 +484,18 @@ local function DrawDetail()
 		button:ClearAllPoints()
 		button:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", x, -y)
 		button:Show()
+		-- (the game's page: a secure button over it clicks the game's tab; never made, moved or shown in a fight)
+		if not InCombatLockdown() then
+			if action.game and ns.SecureOver and not button.over then
+				button.over = ns.SecureOver(button, function()
+					return button.action and button.action.game and ns.GameTab(button.action.game) or nil
+				end, function() Skin.Play("click") end)
+			end
+			if button.over then
+				button.over:SetShown(action.game ~= nil)
+				ns.SecureSet(button.over)
+			end
+		end
 		x = x + button:GetWidth() + 6
 	end
 	detail.others:ClearAllPoints()
@@ -573,7 +614,7 @@ end
 local function Create()
 	side = Skin.CreateWindow(retired > 0 and (NAME .. retired) or NAME, "MEDIUM", owner)
 	-- (one level under the sheet: the drawer comes out from behind its edge)
-	side:SetFrameLevel(math.max(0, (owner:GetFrameLevel() or 1) - 1))
+	side:SetFrameLevel(math.max(0, (owner:GetFrameLevel() or 1) - 6))
 	side.padTakes = true
 	local margin = Skin.Margin() + 8
 	side:SetWidth(WIDTH)
@@ -775,7 +816,20 @@ local function Anchor()
 		side:SetPoint("BOTTOMLEFT", owner, "BOTTOMRIGHT", -hidden, 0)
 	end
 	side:SetWidth(WIDTH)
-	side:SetAlpha(progress)
+end
+
+-- Under the sheet all along: lower than it and all it holds, the game's frame edges (drawn at their own high level) lowered too.
+local function Under()
+	local level = math.max(0, (owner:GetFrameLevel() or 1) - 6)
+	side:SetFrameLevel(level)
+	local art = side.gameArt
+	if art then
+		art:SetFrameLevel(level)
+		if art.GetChildren then
+			for _, child in ipairs({ art:GetChildren() }) do child:SetFrameLevel(level + 1) end
+		end
+	end
+	if side.closeButton then side.closeButton:SetFrameLevel(level + 10) end
 end
 
 local function Drive(_, elapsed)
@@ -809,6 +863,7 @@ end
 
 local function Come(instant)
 	local fresh = not side:IsShown()
+	Under()
 	Place()
 	if instant then
 		progress = 1
@@ -847,7 +902,7 @@ local function CheckLook()
 		retired = retired + 1
 		side, page, snapshot = nil, nil, nil
 	end
-	if not tabs and owner and D and Skin.Icon then MakeTabs() end
+	if not tabs and owner and D and Skin.Icon and not InCombatLockdown() then MakeTabs() end
 end
 
 function ns.SideAttach(sheet)
@@ -859,15 +914,18 @@ function ns.SideAttach(sheet)
 		sheet:HookScript("OnHide", function()
 			ns.SideClose(true)
 			ns.SidePlaceTabs()
+			if ns.SecureRefresh then ns.SecureRefresh() end
 		end)
 		sheet:HookScript("OnShow", function()
 			CheckLook()
 			leftSide = PickSide()
 			ns.SidePlaceTabs()
+			if ns.SecureRefresh then ns.SecureRefresh() end
 		end)
 		-- (LB and RB from the sheet alone: its first page, its last; the drawer's own keys are its own)
 		if Skin and Skin.PadWindow then
-			Skin.PadWindow(sheet, { actions = { PADLSHOULDER = "CLICK WandererOutfitsSidePreviousPage:LeftButton",
+			-- (B closes the sheet through the game's own key for it, bound by the pad: never a call of ours)
+			Skin.PadWindow(sheet, { closeBinding = "TOGGLECHARACTER0", actions = { PADLSHOULDER = "CLICK WandererOutfitsSidePreviousPage:LeftButton",
 				PADRSHOULDER = "CLICK WandererOutfitsSideNextPage:LeftButton" } })
 		end
 	end
@@ -903,7 +961,6 @@ end
 
 -- Why the pane did not open, kept for the sheet's log (/wanderer fiche dump) and, once a session when the sheet is
 -- there and the pane could have been, said in the chat (the game's own page opens then, as before).
-local told, broken = false, nil
 local SAID = { ["unknown page"] = false, off = false, ["sheet hidden"] = false, ["panel rule"] = false }
 local function Refuse(reason, kind)
 	ns.sideWhy = reason
@@ -915,9 +972,6 @@ local function Refuse(reason, kind)
 	end
 	return false
 end
-
--- The pieces of the kit the pane is made of.
-local PIECES = { "CreateWindow", "Header", "Tabs", "Table", "Beside", "CreateInput", "SmallButton", "ProgressLine", "PadWindow", "Rule", "Caps" }
 
 local function Open(key, sheet, instant)
 	ns.SideAttach(sheet)
@@ -993,3 +1047,12 @@ Key("WandererOutfitsSidePreviousPage", function() StepPage(-1) end)
 Key("WandererOutfitsSideNextPage", function() StepPage(1) end)
 Key("WandererOutfitsSidePreviousGroup", function() Jump(-1) end)
 Key("WandererOutfitsSideNextGroup", function() Jump(1) end)
+
+-- A fight over: the bookmarks made, placed and their attributes put again.
+local after = CreateFrame("Frame")
+after:RegisterEvent("PLAYER_REGEN_ENABLED")
+after:SetScript("OnEvent", function()
+	if not owner then return end
+	CheckLook()
+	ns.SidePlaceTabs()
+end)

@@ -78,13 +78,26 @@ local ICON = {
 	pvp = "Interface\\Icons\\INV_BannerPVP_02",
 	stat = "Interface\\Icons\\INV_Misc_Note_01",
 }
+-- The pages' bookmarks wear the game's own: the pictures of the tabs of its character sheet.
+local TAB_ICON = {
+	reputation = "Interface\\ICONS\\INV_SideTab_Reputation2_c60", currency = "Interface\\ICONS\\INV_SideTab_Currency_c60",
+	skills = "Interface\\ICONS\\Ability_Racial_JackofAllTrades", stats = "Interface\\ICONS\\INV_SideTab_Stats_c60",
+}
+function D.TabIcon(key)
+	if key == "pvp" then
+		local alliance = Clean(Safe(API("UnitFactionGroup"), "player")) == "Alliance"
+		return alliance and "Interface\\ICONS\\INV_SideTab_Honor_Alliance_c60" or "Interface\\ICONS\\INV_SideTab_Honor_Horde_c60"
+	end
+	return TAB_ICON[key] or ICON.stat
+end
 local GREEN = "|cff4ce07e"
 
--- The game's page behind a link (the few things an addon cannot do: asked from the game's own sheet).
+-- The game's page behind a link (the few things an addon cannot do: asked from the game's own sheet). Never opened by a
+-- call of ours: the button is covered by a secure one that clicks the game's own tab (Side.lua, SideKeys.lua); what is
+-- left to the button itself is the word that a fight does not allow it.
 local function GameLink(page, label, tip)
 	return { label = label, tip = tip, game = page, run = function()
-		local toggle = API("ToggleCharacter")
-		if toggle then Safe(toggle, page) end
+		if InCombatLockdown() and W and W.Print then W.Print(L.MSG_COMBAT) end
 	end }
 end
 D.GameLink = GameLink

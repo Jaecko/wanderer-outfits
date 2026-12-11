@@ -54,7 +54,6 @@ local RESISTANCES = { "ARCANE_RESIST", "FIRE_RESIST", "FROST_RESIST", "NATURE_RE
 
 local window, placeGame, reopen, probe, flyout
 local hooked = false
-local leaving = false -- (Wanderer's sheet hidden by the game's, or for the game's: nothing more to close)
 local slots = {} -- the rows of the pieces
 local pages = {} -- the pages beside: stats, outfits, titles
 local stats -- the characteristics read last (kept through a fight)
@@ -984,10 +983,8 @@ local function Sync()
 			window.quiet = nil
 		end
 	elseif window and window:IsShown() then
-		leaving = true
 		window.quiet = true
 		window:Hide()
-		leaving = false
 	end
 	if reopen then reopen:SetShown(On() and GameChosen() and DollShown()) end
 	Log("synced")
@@ -1031,26 +1028,25 @@ ns.HookSheet = Hook -- (tests)
 function ns.SheetUseGame()
 	DB().sheetGame = true
 	Sync()
+	if ns.SideKeysApply then ns.SideKeysApply() end
 end
 
 -- Wanderer's sheet again, for this character: shown at once when the game's is open.
+-- (the link is shown only over the game's sheet open on your equipment: nothing of the game's to call, never from our code)
 function ns.SheetUseWanderer()
 	DB().sheetGame = nil
-	local sheet = Game()
-	if sheet and sheet:IsShown() and not DollShown() and API("ToggleCharacter") then Safe(API("ToggleCharacter"), "PaperDollFrame", true) end
 	Sync()
+	if ns.SideKeysApply then ns.SideKeysApply() end
 end
 
 -- One of the game's pages (reputation, currency...), from a bookmark of the sheet's edge: the page in the side drawer, again the
--- same page shuts it; the game's own sheet comes back on it only when the drawer cannot be (Side.lua says why).
+-- same page shuts it. The game's own page, when the drawer cannot be (Side.lua says why), is the game's own click on its tab.
 function ns.SheetOpenPage(page)
 	Log("click " .. tostring(page))
 	-- (the page in Wanderer's side pane, beside the sheet; the game's own window only when the pane cannot: Side.lua)
+	-- (when it cannot, the bookmark itself was made a click on the game's own tab: Side.lua, SideKeys.lua; no call of ours)
 	if ns.SideToggle and ns.SideToggle(page) then return end
-	if API("ToggleCharacter") then Safe(API("ToggleCharacter"), page) end
-	-- (the game refused, its equipment page is still there: nothing closes, Wanderer's sheet stays as it is)
-	local target = rawget(_G, page)
-	if DollShown() and page ~= "PaperDollFrame" and not (target and target.IsShown and target:IsShown()) then return Log("refused") end
+	Log("drawer refused")
 	Sync()
 end
 
@@ -1312,16 +1308,19 @@ function ns.CreateSheet()
 		if flyout then flyout:Hide() end
 		local card = ns.OutfitCard and ns.OutfitCard()
 		if card and card:IsShown() and card.owner and pages.outfits and card.owner:GetParent() == pages.outfits.list then card:Hide() end
-		-- Closed here (its cross, Escape): the game's sheet closes with it.
-		if leaving then return end
-		local sheet = Game()
-		if sheet and sheet:IsShown() and U.IsOffScreen(sheet) then
-			-- (a controller on: its own Hide; HideUIPanel from an addon runs the game's controller focus code under our
-			-- taint (its hide event), and the game blocks its own actions after. The panels' list repairs a hidden frame
-			-- by itself at its next placing.)
-			if HideUIPanel and not (U.UsingPad and U.UsingPad()) then Safe(HideUIPanel, sheet) else sheet:Hide() end
-		end
+		-- Closed here, the game's sheet closes with it: by the game, never by a call of ours (what HideUIPanel or Hide of ours
+		-- runs, its hide event, its controller focus, runs under our taint). Its key and Escape close it itself and this sheet
+		-- follows; our cross is covered by a secure button clicking its micro button; the pad's right button is bound to its key.
 	end)
+	-- (Escape is the game's: it closes its own sheet and this one follows; the cross: a secure click on the game's micro button)
+	if UISpecialFrames then
+		for index = #UISpecialFrames, 1, -1 do
+			if UISpecialFrames[index] == window:GetName() then table.remove(UISpecialFrames, index) end
+		end
+	end
+	if ns.SecureOver and window.closeButton and not InCombatLockdown() then
+		window.closeSecure = ns.SecureOver(window.closeButton, function() return window:IsShown() and ns.GameOpener() or nil end)
+	end
 	-- (its bookmarks and drawer: Side.lua)
 	if ns.SideAttach then ns.SideAttach(window) end
 	Skin.Get(window):Layout()
