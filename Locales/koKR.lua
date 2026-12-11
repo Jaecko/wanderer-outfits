@@ -267,4 +267,5 @@ ns.LOCALES.koKR = {
 	SIDE_WEEK_FULL = "이번 주: %s, 한도 도달",
 	SIDE_WEEK_FULL_LEFT = "이번 주: %s, 한도 도달, 새 주간까지 %s",
 	SIDE_WEEK_LEFT = "이번 주: %s / %s, 새 주간까지 %s",
+	SIDE_CANNOT = "여기서는 옆 창을 열 수 없어 대신 게임의 해당 페이지가 열립니다.",
 }

@@ -267,4 +267,5 @@ ns.LOCALES.frFR = {
 	SIDE_WEEK_FULL = "Cette semaine : %s, limite atteinte",
 	SIDE_WEEK_FULL_LEFT = "Cette semaine : %s, limite atteinte, nouvelle semaine dans %s",
 	SIDE_WEEK_LEFT = "Cette semaine : %s / %s, nouvelle semaine dans %s",
+	SIDE_CANNOT = "Le volet latéral ne peut pas s'ouvrir ici : la page du jeu s'ouvre à la place.",
 }

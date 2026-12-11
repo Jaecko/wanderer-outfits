@@ -267,4 +267,5 @@ ns.LOCALES.zhCN = {
 	SIDE_WEEK_FULL = "本周：%s，已达上限",
 	SIDE_WEEK_FULL_LEFT = "本周：%s，已达上限，下周开始于 %s",
 	SIDE_WEEK_LEFT = "本周：%s / %s，下周开始于 %s",
+	SIDE_CANNOT = "这里无法打开侧边面板，将改为打开游戏自带的页面。",
 }

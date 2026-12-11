@@ -648,28 +648,70 @@ function ns.SideClose()
 	if side and side:IsShown() then side:Hide() end
 end
 
-function ns.SideOpen(name)
-	local key = KeyOf(name)
-	if not (key and Skin and Skin.Tabs and Skin.Table and Skin.Beside) then return false end
-	if not On() or PanelOff() then return false end
+-- Why the pane did not open, kept for the sheet's log (/wanderer fiche dump) and, once a session when the sheet is
+-- there and the pane could have been, said in the chat (the game's own page opens then, as before).
+local told, broken = false, nil
+local SAID = { ["unknown page"] = false, off = false, ["sheet hidden"] = false, ["panel rule"] = false }
+local function Refuse(reason, kind)
+	ns.sideWhy = reason
+	if U and U.SheetLog then U.SheetLog("side refused: " .. reason, true) end
 	local sheet = ns.Sheet and ns.Sheet()
-	if not (sheet and sheet:IsShown()) then return false end
+	if SAID[kind or reason] ~= false and not told and sheet and sheet:IsShown() and W and W.Print then
+		told = true
+		W.Print(L.SIDE_CANNOT .. " (" .. reason .. ")")
+	end
+	return false
+end
+
+-- The pieces of the kit the pane is made of.
+local PIECES = { "CreateWindow", "Header", "Tabs", "Table", "Beside", "CreateInput", "SmallButton", "ProgressLine", "PadWindow", "Rule", "Caps" }
+
+local function Open(key, sheet)
 	ns.SideAttach(sheet)
 	if not side then Create() end
 	if side:GetParent() ~= owner then side:SetParent(owner) end
 	Place()
 	if not side:IsShown() then side:Show() end
 	ShowPage(key)
+end
+
+function ns.SideOpen(name)
+	if not (D and Skin) then return Refuse("data or kit missing: " .. (D and "Wanderer" or "SideData.lua"), "kit") end
+	local key = KeyOf(name)
+	if not key then return Refuse("unknown page: " .. tostring(name), "unknown page") end
+	for _, piece in ipairs(PIECES) do
+		if not Skin[piece] then return Refuse("kit missing: " .. piece, "kit") end
+	end
+	if broken then return Refuse(broken, "error") end
+	if not On() then return Refuse("off", "off") end
+	if PanelOff() then return Refuse("panel rule", "panel rule") end
+	local sheet = ns.Sheet and ns.Sheet()
+	if not (sheet and sheet:IsShown()) then return Refuse("sheet hidden", "sheet hidden") end
+	local ok, problem = pcall(Open, key, sheet)
+	if not ok then
+		-- (half made: put away, never tried again this session; the game's page opens instead)
+		broken = "error: " .. tostring(problem)
+		if side then side:Hide() end
+		return Refuse(broken, "error")
+	end
+	ns.sideWhy = nil
 	return true
 end
 
 -- The sheet's links: the page; its link again, closed.
 function ns.SideToggle(name)
-	local key = KeyOf(name)
-	if not key then return false end
+	local key = D and KeyOf(name)
+	if D and not key then return Refuse("unknown page: " .. tostring(name), "unknown page") end
+	if not D then return Refuse("data or kit missing: SideData.lua", "kit") end
 	if side and side:IsShown() and page == key then
 		ns.SideClose()
 		return true
 	end
 	return ns.SideOpen(key)
+end
+
+-- Whether the pane is wanted for the game's own keys (SideKeys.lua): Outfits on, the sheet on, the game's panel on.
+function ns.SideWanted()
+	local settings = ns.Settings and ns.Settings()
+	return On() and settings.sheet ~= false and not PanelOff() and Skin ~= nil and D ~= nil
 end

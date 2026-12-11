@@ -267,4 +267,5 @@ ns.LOCALES.esES = {
 	SIDE_WEEK_FULL = "Esta semana: %s, límite alcanzado",
 	SIDE_WEEK_FULL_LEFT = "Esta semana: %s, límite alcanzado, nueva semana en %s",
 	SIDE_WEEK_LEFT = "Esta semana: %s / %s, nueva semana en %s",
+	SIDE_CANNOT = "El panel lateral no puede abrirse aquí: se abre la página del juego en su lugar.",
 }

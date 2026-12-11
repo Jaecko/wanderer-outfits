@@ -267,4 +267,5 @@ ns.LOCALES.deDE = {
 	SIDE_WEEK_FULL = "Diese Woche: %s, Limit erreicht",
 	SIDE_WEEK_FULL_LEFT = "Diese Woche: %s, Limit erreicht, neue Woche in %s",
 	SIDE_WEEK_LEFT = "Diese Woche: %s / %s, neue Woche in %s",
+	SIDE_CANNOT = "Das Seitenfenster kann hier nicht geöffnet werden: Stattdessen öffnet sich die Seite des Spiels.",
 }

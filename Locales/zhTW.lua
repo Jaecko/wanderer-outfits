@@ -267,4 +267,5 @@ ns.LOCALES.zhTW = {
 	SIDE_WEEK_FULL = "本週：%s，已達上限",
 	SIDE_WEEK_FULL_LEFT = "本週：%s，已達上限，下週開始於 %s",
 	SIDE_WEEK_LEFT = "本週：%s / %s，下週開始於 %s",
+	SIDE_CANNOT = "這裡無法開啟側邊面板，將改為開啟遊戲內建的頁面。",
 }

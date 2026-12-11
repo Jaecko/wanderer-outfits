@@ -267,4 +267,5 @@ ns.LOCALES.itIT = {
 	SIDE_WEEK_FULL = "Questa settimana: %s, limite raggiunto",
 	SIDE_WEEK_FULL_LEFT = "Questa settimana: %s, limite raggiunto, nuova settimana tra %s",
 	SIDE_WEEK_LEFT = "Questa settimana: %s / %s, nuova settimana tra %s",
+	SIDE_CANNOT = "Il pannello laterale non può aprirsi qui: si apre invece la pagina del gioco.",
 }

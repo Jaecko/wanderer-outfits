@@ -271,6 +271,7 @@ local LOCALES = {
 		SIDE_WEEK_FULL = "This week: %s, limit reached",
 		SIDE_WEEK_FULL_LEFT = "This week: %s, limit reached, new week in %s",
 		SIDE_WEEK_LEFT = "This week: %s / %s, new week in %s",
+		SIDE_CANNOT = "The side pane cannot open here: the game's own page opens instead.",
 	},
 }
 ns.LOCALES = LOCALES
