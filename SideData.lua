@@ -48,11 +48,23 @@ local function Share(value, most)
 	return math.max(0, math.min(1, value / most))
 end
 -- A time left, in the game's own words for it.
+-- A time left, in two units ("12 d 4 h", "3 h 20 min", "9 min"), nothing when it is not known.
 local function Left(seconds)
 	seconds = tonumber(seconds)
 	if not (seconds and seconds > 0) then return nil end
-	return U.Ago(seconds)
+	local days, hours, minutes = math.floor(seconds / 86400), math.floor(seconds / 3600) % 24, math.floor(seconds / 60) % 60
+	if days > 0 then return L.SIDE_TIME_DH:format(days, hours) end
+	if hours > 0 then return L.SIDE_TIME_HM:format(hours, minutes) end
+	return L.SIDE_TIME_M:format(math.max(1, minutes))
 end
+-- The game writes some words in two forms, "Civil/Civile" (the first for a man, the second for a woman): the one that fits
+-- your character (UnitSex: 2 a man, 3 a woman).
+local function Gendered(text)
+	if type(text) ~= "string" or not text:find("/", 1, true) then return text end
+	local woman = Num(Safe(API("UnitSex"), "player"), 2) == 3
+	return (text:gsub("([%a\128-\255][^%s/]*)/([%a\128-\255][^%s/]*)", function(first, second) return woman and second or first end))
+end
+D.Gendered = Gendered
 local function WeekLeft()
 	local api = C_DateAndTime
 	return api and api.GetSecondsUntilWeeklyReset and Num(Safe(api.GetSecondsUntilWeeklyReset)) or nil
@@ -115,7 +127,7 @@ local function Standing(reaction)
 	local name = "FACTION_STANDING_LABEL" .. tostring(reaction)
 	local gender = Num(Safe(API("UnitSex"), "player"), 1)
 	local words = API("GetText") and Str(Safe(API("GetText"), name, gender))
-	return words or Str(rawget(_G, name)) or tostring(reaction)
+	return Gendered(words or Str(rawget(_G, name))) or tostring(reaction)
 end
 
 -- The game's list leaves out what is under a closed header: those are opened to read it all, and put back as they
@@ -184,7 +196,7 @@ local function MajorRewards(factionID, level)
 	if not rewards then return nil end
 	for _, reward in ipairs(rewards) do
 		local words = Table(reward) and Str(reward.description) or Str(reward.name)
-		if words then return words, reward.icon end
+		if words then return Gendered(words), reward.icon end
 	end
 end
 
@@ -196,7 +208,7 @@ local function FactionBar(data)
 	local major = C_MajorFactions ~= nil and C_Reputation.IsMajorFaction and Clean(Safe(C_Reputation.IsMajorFaction, id)) == true
 	if friend and (Num(friend.friendshipFactionID, 0) > 0) then
 		local low, high, cur = Num(friend.reactionThreshold, 0), Num(friend.nextThreshold), Num(friend.standing, 0)
-		bar.standing = Str(friend.reaction) or ""
+		bar.standing = Gendered(Str(friend.reaction)) or ""
 		if high then
 			bar.share, bar.value = Share(cur - low, high - low), Big(cur - low) .. " / " .. Big(high - low)
 			bar.next = L.SIDE_REP_NEXT_RANK:format(L.SIDE_REP_NEXT_FRIEND, Big(high - cur))
@@ -346,9 +358,9 @@ D.pages.reputation = {
 		restore()
 		local watched = Table(C_Reputation.GetWatchedFactionData and Safe(C_Reputation.GetWatchedFactionData))
 		return { groups = groups, mine = mine, figures = {
-			{ label = L.SIDE_FIG_ON_BAR, value = watched and Str(watched.name) or "-", tip = watched and L.SIDE_FIG_ON_BAR_TIP or L.SIDE_FIG_ON_BAR_NONE },
+			{ label = L.SIDE_FIG_ON_BAR, value = watched and Str(watched.name) or L.SIDE_FIG_NONE, tip = watched and L.SIDE_FIG_ON_BAR_TIP or L.SIDE_FIG_ON_BAR_NONE },
 			{ label = L.SIDE_FIG_NEAR, value = tostring(near), tip = L.SIDE_FIG_NEAR_TIP },
-			{ label = L.SIDE_FIG_TOP, value = exalted .. " / " .. total, tip = L.SIDE_FIG_TOP_TIP },
+			{ label = L.SIDE_FIG_TOP, value = total > 0 and (exalted .. " / " .. total) or "0", tip = L.SIDE_FIG_TOP_TIP },
 			{ label = L.SIDE_FIG_WAR, value = tostring(atWar), tip = L.SIDE_FIG_WAR_TIP },
 		}, empty = L.SIDE_EMPTY_REPUTATION }
 	end,
@@ -401,8 +413,10 @@ local function CurrencyBar(info)
 		local left = Left(WeekLeft())
 		if week >= weekMost then
 			bar.next = left and L.SIDE_WEEK_FULL_LEFT:format(Big(weekMost), left) or L.SIDE_WEEK_FULL:format(Big(weekMost))
+			bar.nextRow = left and L.SIDE_WEEK_FULL_SHORT:format(left) or L.SIDE_WEEK_FULL:format(Big(weekMost))
 		else
 			bar.next = left and L.SIDE_WEEK_LEFT:format(Big(week), Big(weekMost), left) or L.SIDE_WEEK:format(Big(week), Big(weekMost))
+			bar.nextRow = left and L.SIDE_WEEK_SHORT:format(Big(week), Big(weekMost), left) or bar.next
 		end
 		bar.weekly, bar.capped = true, week >= weekMost
 	elseif most > 0 then
@@ -420,7 +434,7 @@ local function CurrencyEntry(info)
 	local bar = CurrencyBar(info)
 	local quantity = Num(info.quantity, 0)
 	local entry = { id = "cur:" .. id, name = info.name, icon = Clean(info.iconFileID) or ICON.currency, share = bar.share,
-		value = bar.value, next = bar.next, inactive = info.isTypeUnused == true, raw = quantity, quantity = quantity,
+		value = bar.value, next = bar.next, nextRow = bar.nextRow, inactive = info.isTypeUnused == true, raw = quantity, quantity = quantity,
 		quality = Num(info.quality), dim = quantity == 0, capped = bar.capped == true }
 	entry.tip = { info.name, bar.value, bar.next }
 	local lines = {}
@@ -512,7 +526,7 @@ D.pages.currency = {
 			{ label = L.SIDE_FIG_MONEY, value = U.Coins(money, Skin.COLORS.text), tip = L.SIDE_FIG_MONEY_TIP },
 			{ label = L.SIDE_FIG_BACKPACK, value = onBag .. " / " .. BackpackMost(), tip = L.SIDE_FIG_BACKPACK_TIP },
 			{ label = L.SIDE_FIG_CAPPED, value = tostring(capped), tip = L.SIDE_FIG_CAPPED_TIP },
-			{ label = L.SIDE_FIG_RESET, value = left or "-", tip = L.SIDE_FIG_RESET_TIP },
+			left and { label = L.SIDE_FIG_RESET, value = left, tip = L.SIDE_FIG_RESET_TIP } or nil,
 		}, empty = L.SIDE_EMPTY_CURRENCY }
 	end,
 }
@@ -626,13 +640,13 @@ D.pages.skills = {
 local PVP_FACTION = 2800
 
 local function RankTitle(rank)
-	if not rank or rank <= 0 then return Str(rawget(_G, "PVP_RANK_0_NAME")) or L.SIDE_NO_RANK end
+	if not rank or rank <= 0 then return Gendered(Str(rawget(_G, "PVP_RANK_0_NAME"))) or L.SIDE_NO_RANK end
 	local gender = Num(Safe(API("UnitSex"), "player"), 1)
 	local alliance = Clean(Safe(API("UnitFactionGroup"), "player")) == "Alliance" and 1 or 0
 	local ranks = rawget(_G, "Enum") and Enum.PvPRanks
 	local first = ranks and ranks.Rank_1 or 1
 	local words = API("GetText") and Str(Safe(API("GetText"), "PVP_RANK_" .. (first + rank - 1) .. "_" .. alliance, gender))
-	return words or L.SIDE_RANK:format(rank)
+	return Gendered(words) or L.SIDE_RANK:format(rank)
 end
 
 D.pages.pvp = {
@@ -677,6 +691,8 @@ D.pages.pvp = {
 					value = Big(mineTotal) .. " / " .. Big(weekMost),
 					next = mineTotal >= weekMost and (left and L.SIDE_WEEK_FULL_LEFT:format(Big(weekMost), left) or L.SIDE_WEEK_FULL:format(Big(weekMost)))
 						or (left and L.SIDE_PVP_WEEK_LEFT:format(Big(weekMost - mineTotal), left) or L.SIDE_PVP_WEEK_NEXT:format(Big(weekMost - mineTotal))),
+					nextRow = mineTotal < weekMost and left and L.SIDE_PVP_WEEK_SHORT:format(Big(weekMost - mineTotal), left)
+						or (mineTotal >= weekMost and left and L.SIDE_WEEK_FULL_SHORT:format(left)) or nil,
 					tip = { L.SIDE_PVP_WEEK, Big(mineTotal) .. " / " .. Big(weekMost) },
 					detail = { lines = { L.SIDE_PVP_WEEK_WORDS }, actions = {} } }
 			end
@@ -694,11 +710,18 @@ D.pages.pvp = {
 		end
 		local season = Num(Safe(API("GetCurrentArenaSeason")), 0)
 		local seasonLeft = C_SeasonInfo and C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd and Left(Num(Safe(C_SeasonInfo.GetTimeUntilCurrentPVPSeasonEnd)))
+		-- (no rank yet: said, with the first one to win; the season's end only when the game knows it, else its number alone)
 		local figures = {
-			{ label = L.SIDE_FIG_RANK, value = rank > 0 and tostring(rank) or "-", tip = RankTitle(rank) },
-			{ label = L.SIDE_FIG_POINTS, value = rank >= topRank and "-" or (Big(points) .. " / " .. Big(threshold)), tip = L.SIDE_FIG_POINTS_TIP },
-			{ label = L.SIDE_FIG_SEASON, value = seasonLeft or (season > 0 and tostring(season) or "-"), tip = L.SIDE_FIG_SEASON_TIP },
+			{ label = L.SIDE_FIG_RANK, value = rank > 0 and tostring(rank) or L.SIDE_FIG_NO_RANK,
+				tip = rank > 0 and RankTitle(rank) or L.SIDE_FIG_FIRST_RANK:format(RankTitle(1)) },
+			{ label = L.SIDE_FIG_POINTS, value = rank >= topRank and L.SIDE_FIG_TOPPED or (threshold > 0 and (Big(points) .. " / " .. Big(threshold)) or Big(points)),
+				tip = L.SIDE_FIG_POINTS_TIP },
 		}
+		if seasonLeft then
+			figures[#figures + 1] = { label = L.SIDE_FIG_SEASON, value = seasonLeft, tip = L.SIDE_FIG_SEASON_TIP }
+		elseif season > 0 then
+			figures[#figures + 1] = { label = L.SIDE_FIG_SEASON_NUMBER, value = tostring(season), tip = L.SIDE_FIG_SEASON_NUMBER_TIP }
+		end
 		local groups = { { key = "p:rank", title = L.SIDE_PVP_PROGRESS, entries = entries } }
 		if rewards[1] then groups[#groups + 1] = { key = "p:rewards", title = L.SIDE_PVP_REWARDS, entries = rewards } end
 		return { groups = groups, figures = figures, mine = { ["pvp:rank"] = { t = RankTitle(rank), v = rank * 100000 + points } }, empty = L.SIDE_PVP_NONE }

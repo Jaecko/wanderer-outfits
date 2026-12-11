@@ -21,10 +21,12 @@ local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 local D = ns.SideData
 
-local WIDTH, GAP = 360, 4
+local WIDTH = 440 -- the drawer, stuck to the sheet's edge
+local TAB_W, TAB_H = 44, 42 -- a bookmark on its outer edge
+local SLIDE = 0.17 -- seconds to come out or go in
 local ROW = 44 -- a line of the list
-local VALUE = 104 -- its value, at the right
-local DETAIL = 150 -- the detail under the list
+local VALUE = 112 -- its value, at the right
+local DETAIL = 164 -- the detail under the list
 local BAND = 38 -- the key figures
 local NAME = "WandererOutfitsSide"
 
@@ -33,6 +35,12 @@ local search = ""
 local flat = {} -- what the list shows now: headers and lines
 local hooked = setmetatable({}, { __mode = "k" })
 local soon, slowSoon, refresh
+local progress, direction = 0, 0 -- how far out of the sheet's edge (0 to 1) and where it is going
+local slider = CreateFrame("Frame")
+local function Still()
+	slider:SetScript("OnUpdate", nil)
+	direction = 0
+end
 
 local function On()
 	local settings = ns.Settings and ns.Settings()
@@ -116,7 +124,8 @@ local function Compose()
 	for _, entry in ipairs(flat) do
 		if not entry.header then
 			local _, group = Find(entry.id)
-			entry.shownNext = searching and group and entry.next and (group.title .. " · " .. entry.next) or (searching and group and group.title) or entry.next
+			local words = entry.nextRow or entry.next
+			entry.shownNext = searching and group and words and (group.title .. " · " .. words) or (searching and group and group.title) or words
 			entry.tipBase = entry.tipBase or entry.tip or {}
 			local base = {}
 			for _, line in ipairs(entry.tipBase) do base[#base + 1] = line end
@@ -180,10 +189,9 @@ local function Dress(row, entry)
 		end
 		return
 	end
-	local margin = Skin.SCROLL_WIDTH + VALUE + 14
 	row.name:ClearAllPoints()
-	row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 0)
-	row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -margin, -5)
+	row.name:SetPoint("TOPLEFT", row, "TOPLEFT", ROW + 6, -5)
+	row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -(VALUE + 8), -5)
 	local color = entry.color or (entry.grey and GREY)
 	if color then row.name:SetTextColor(color[1], color[2], color[3]) end
 	row.cells.value:SetTextColor(color and color[1] or 1, color and color[2] or 1, color and color[3] or 1)
@@ -336,6 +344,9 @@ local function DrawDetail()
 		button:Show()
 		x = x + button:GetWidth() + 6
 	end
+	detail.others:ClearAllPoints()
+	detail.others:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, 30 + y)
+	detail.others:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", 0, 30 + y)
 	-- (a second line of buttons lifts the words above it)
 	detail.text:ClearAllPoints()
 	detail.text:SetPoint("TOPLEFT", detail.next, "BOTTOMLEFT", 0, -4)
@@ -404,11 +415,11 @@ end
 ns.SideRefresh = refresh
 
 -- Group to group: the list put at the next (or previous) header, its first line chosen.
-local function Jump(direction)
+local function Jump(step)
 	if not (side and side:IsShown()) then return end
 	local offset = side.list.offset
 	local target
-	if direction > 0 then
+	if step > 0 then
 		for index = offset + 2, #flat do
 			if flat[index].header then target = index break end
 		end
@@ -422,42 +433,93 @@ local function Jump(direction)
 	ns.SideDraw()
 end
 
-local function StepPage(direction)
+local function StepPage(step)
 	if not (side and side:IsShown()) then return end
 	local at = 1
 	for index, key in ipairs(D.order) do
 		if key == page then at = index end
 	end
-	ShowPage(D.order[(at - 1 + direction) % #D.order + 1])
+	ShowPage(D.order[(at - 1 + step) % #D.order + 1])
 end
 
 -- The pane --------------------------------------------------------------------------------------------------------------
 
 local function Create()
 	side = Skin.CreateWindow(NAME, "MEDIUM", owner)
+	-- (one level under the sheet: the drawer comes out from behind its edge)
+	side:SetFrameLevel(math.max(0, (owner:GetFrameLevel() or 1) - 1))
 	side.padTakes = true
 	local margin = Skin.Margin() + 8
 	side:SetWidth(WIDTH)
 	side:EnableMouse(true)
-	side:SetClampedToScreen(true)
-	if Skin.GameWindows() and Skin.GameFrame then Skin.GameFrame(side) end
 	Skin.Sounds(side, Skin.SOUNDS.open, Skin.SOUNDS.close)
+	-- (a small cross; no window of its own, no title bar: the page's name is the drawer's first line)
 	Skin.CloseButton(side, function() ns.SideClose() end)
-	local _, title = Skin.Header(side, "Wanderer")
+	local title = Skin.Text(side, "GameFontNormalLarge", "gold")
 	side.title = title
-	title:SetPoint("RIGHT", side, "RIGHT", -margin - 18, 0)
-	local top = side.gameArt and 12 or (margin + 42)
+	title:SetPoint("TOPLEFT", side, "TOPLEFT", margin, -margin)
+	title:SetPoint("TOPRIGHT", side, "TOPRIGHT", -(margin + 24), -margin)
+	title:SetWordWrap(false)
 	local inner = WIDTH - margin * 2
-
-	-- Tabs.
-	local words = {}
-	for _, key in ipairs(D.order) do words[#words + 1] = { key, D.pages[key].title() } end
-	side.tabs = Skin.Tabs(side, words, function(key) ShowPage(key) end)
-	side.tabs.fit = inner
-	side.tabs:SetPoint("TOPLEFT", side, "TOPLEFT", margin, -top)
 	local rule = Skin.Rule(side, false, 0.16)
-	rule:SetPoint("TOPLEFT", side.tabs, "BOTTOMLEFT", 0, -1)
-	rule:SetPoint("TOPRIGHT", side, "TOPRIGHT", -margin, -(top + 31))
+	rule:SetPoint("TOPLEFT", side, "TOPLEFT", margin, -(margin + 26))
+	rule:SetPoint("TOPRIGHT", side, "TOPRIGHT", -margin, -(margin + 26))
+
+	-- The pages, as bookmarks on the outer edge (their name under the mouse, the page's above).
+	side.tabs = { byKey = {}, order = {} }
+	for index, key in ipairs(D.order) do
+		local tab = CreateFrame("Button", nil, side)
+		tab:SetSize(TAB_W, TAB_H)
+		tab.key, tab.index = key, index
+		tab.ground = tab:CreateTexture(nil, "BACKGROUND")
+		tab.ground:SetAllPoints()
+		tab.ground:SetColorTexture(0.05, 0.06, 0.08, 0.92)
+		tab.icon = Skin.Icon(tab, 30)
+		tab.icon:SetPoint("CENTER", tab, "CENTER", 0, 0)
+		tab.icon:Set(D.pages[key].icon)
+		tab.mark = tab:CreateTexture(nil, "OVERLAY")
+		local gold = Skin.COLORS.gold
+		tab.mark:SetColorTexture(gold[1], gold[2], gold[3], 1)
+		tab.mark:SetWidth(3)
+		tab.mark:Hide()
+		tab:SetScript("OnClick", function() Skin.Play("click") ShowPage(key) end)
+		tab:SetScript("OnEnter", function(self)
+			Skin.ShowTip(self, { D.pages[key].title() }, side.onLeft and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+		end)
+		tab:SetScript("OnLeave", function(self) Skin.HideTip(self, true) end)
+		side.tabs.byKey[key] = tab
+		side.tabs.order[index] = tab
+	end
+	-- (the bookmarks on the outer side; the chosen one a little further out, bright, a gold edge on the drawer's side)
+	function side.tabs:Place()
+		for _, tab in ipairs(self.order) do
+			local out = tab.chosen and 5 or -3
+			local drop = -(margin + 30 + (tab.index - 1) * (TAB_H + 6))
+			tab:ClearAllPoints()
+			tab.mark:ClearAllPoints()
+			if side.onLeft then
+				tab:SetPoint("TOPRIGHT", side, "TOPLEFT", -out, drop)
+				tab.mark:SetPoint("TOPRIGHT", tab, "TOPRIGHT", 0, 0)
+				tab.mark:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", 0, 0)
+			else
+				tab:SetPoint("TOPLEFT", side, "TOPRIGHT", out, drop)
+				tab.mark:SetPoint("TOPLEFT", tab, "TOPLEFT", 0, 0)
+				tab.mark:SetPoint("BOTTOMLEFT", tab, "BOTTOMLEFT", 0, 0)
+			end
+		end
+	end
+	function side.tabs:Select(key)
+		self.chosen = key
+		for _, tab in ipairs(self.order) do
+			local on = tab.key == key
+			tab.chosen = on
+			tab:SetAlpha(on and 1 or 0.72)
+			tab.mark:SetShown(on)
+			local c = on and Skin.COLORS.gold or { 1, 1, 1 }
+			tab.icon.edges.Color(c[1], c[2], c[3], on and 1 or 0.2)
+		end
+		self:Place()
+	end
 
 	-- The key figures.
 	side.band = CreateFrame("Frame", nil, side)
@@ -504,15 +566,18 @@ local function Create()
 		onDraw = function() ns.SideDraw() end })
 	side.list:SetPoint("TOPLEFT", side.search, "BOTTOMLEFT", 0, -6)
 	for _, row in ipairs(side.list.rows) do
+		-- (the value at the top right, so what comes next may run under it to the row's end)
+		row.cells.value:ClearAllPoints()
+		row.cells.value:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -5)
 		row.next = Skin.Text(row, "GameTooltipTextSmall", "muted")
 		row.next:SetWordWrap(false)
-		row.next:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
-		row.next:SetPoint("RIGHT", row, "RIGHT", -(Skin.SCROLL_WIDTH + VALUE + 14), 0)
+		row.next:SetPoint("TOPLEFT", row, "TOPLEFT", ROW + 6, -22)
+		row.next:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -22)
 		row.bar = Skin.ProgressLine(row, 3)
-		row.bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", ROW - 8 + 14, 4)
-		row.bar:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -(Skin.SCROLL_WIDTH + VALUE + 14), 4)
+		row.bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", ROW + 6, 4)
+		row.bar:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -8, 4)
 		row.pin = Skin.Glyph(row, "star", 11, "OVERLAY")
-		row.pin:SetPoint("TOPRIGHT", row, "TOPRIGHT", -(Skin.SCROLL_WIDTH + 4), -4)
+		row.pin:SetPoint("TOPLEFT", row, "TOPLEFT", 2, -2)
 		local c = Skin.COLORS.gold
 		row.pin:SetVertexColor(c[1], c[2], c[3])
 		row.pin:Hide()
@@ -556,13 +621,15 @@ local function Create()
 	detail.bar:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -34)
 	detail.next = Skin.Text(detail, "GameTooltipTextSmall", "soft")
 	detail.next:SetPoint("TOPLEFT", detail.bar, "BOTTOMLEFT", 0, -4)
-	detail.next:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
-	detail.next:SetWordWrap(false)
+	detail.next:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -42)
+	detail.next:SetJustifyV("TOP")
+	detail.next:SetHeight(28)
+	detail.next:SetMaxLines(2)
 	detail.text = Skin.Text(detail, "GameTooltipTextSmall", "muted")
 	detail.text:SetPoint("TOPLEFT", detail.next, "BOTTOMLEFT", 0, -4)
 	detail.text:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
 	detail.text:SetJustifyV("TOP")
-	detail.text:SetHeight(40)
+	detail.text:SetHeight(38)
 	detail.text:SetMaxLines(3)
 	detail.textTip = CreateFrame("Frame", nil, detail)
 	detail.textTip:SetAllPoints(detail.text)
@@ -571,7 +638,7 @@ local function Create()
 	Skin.Tooltip(detail.textTip, function(self) return self.lines end)
 	detail.others = Skin.Text(detail, "GameTooltipTextSmall", "soft")
 	detail.others:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, 30)
-	detail.others:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
+	detail.others:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", 0, 30)
 	detail.others:SetWordWrap(false)
 	detail.othersTip = CreateFrame("Frame", nil, detail)
 	detail.othersTip:SetAllPoints(detail.others)
@@ -609,18 +676,73 @@ local function Create()
 		self.events:UnregisterAllEvents()
 		Tick(false)
 		search = ""
+		progress = 0
+		Still()
 		Skin.HideTip(self, true)
 	end)
 	if UISpecialFrames then table.insert(UISpecialFrames, NAME) end
 	return side
 end
 
--- Where the pane stands: beside the sheet, on the side the screen leaves room for.
+-- Where the pane stands and how it comes -------------------------------------------------------------------------------
+
+-- Stuck to the sheet's edge, same height, as far out as the slide has gone.
+local function Anchor()
+	local hidden = (1 - progress) * WIDTH
+	side:ClearAllPoints()
+	if side.onLeft then
+		side:SetPoint("TOPRIGHT", owner, "TOPLEFT", hidden, 0)
+		side:SetPoint("BOTTOMRIGHT", owner, "BOTTOMLEFT", hidden, 0)
+	else
+		side:SetPoint("TOPLEFT", owner, "TOPRIGHT", -hidden, 0)
+		side:SetPoint("BOTTOMLEFT", owner, "BOTTOMRIGHT", -hidden, 0)
+	end
+	side:SetWidth(WIDTH)
+	side:SetAlpha(progress)
+end
+
+local function Drive(_, elapsed)
+	progress = math.max(0, math.min(1, progress + direction * (elapsed or 0) / SLIDE))
+	Anchor()
+	if direction > 0 and progress >= 1 then
+		Still()
+	elseif direction < 0 and progress <= 0 then
+		Still()
+		side:Hide()
+	end
+end
+
+-- Whether things move at all: not when the player asked for calm, nor when a controller or a key brought the sheet.
+local function Instant(asked)
+	if asked then return true end
+	local world = W.Settings and W.Settings("world")
+	if world and world.calmMotion then return true end
+	return U.UsingPad and U.UsingPad() and true or false
+end
+
 local function Place()
 	local height = owner:GetHeight() or 0
-	side.onLeft = Skin.Beside(side, owner, WIDTH, GAP, height)
-	local used = (side.gameArt and 12 or (Skin.Margin() + 8 + 42)) + 31 + 8 + BAND + 6 + 22 + 6
-	side.list:Fit(math.max(ROW, height - used - DETAIL - (Skin.Margin() + 8) - 8))
+	-- (the room the drawer and its bookmarks need, on the side the screen leaves: Skin.Beside says which)
+	side.onLeft = Skin.Beside(side, owner, WIDTH + TAB_W, 0, height)
+	local margin = Skin.Margin() + 8
+	local used = margin + 26 + 8 + BAND + 6 + 22 + 6
+	side.list:Fit(math.max(ROW, height - used - DETAIL - margin - 8))
+	side.tabs:Place()
+end
+
+local function Come(instant)
+	local fresh = not side:IsShown()
+	Place()
+	if instant then
+		progress = 1
+		Still()
+	else
+		if fresh then progress = 0 end
+		direction = 1
+		slider:SetScript("OnUpdate", Drive)
+	end
+	Anchor()
+	if fresh then side:Show() end
 end
 
 -- API --------------------------------------------------------------------------------------------------------------------
@@ -630,7 +752,8 @@ function ns.SideAttach(sheet)
 	owner = sheet
 	if not hooked[sheet] then
 		hooked[sheet] = true
-		sheet:HookScript("OnHide", function() ns.SideClose() end)
+		-- (with the sheet: at once, nothing left to slide out of)
+		sheet:HookScript("OnHide", function() ns.SideClose(true) end)
 	end
 end
 
@@ -640,12 +763,22 @@ local function KeyOf(name)
 	return D.byFrame[name]
 end
 
-function ns.SideIsOpen() return side ~= nil and side:IsShown() end
-function ns.SidePage() return side and side:IsShown() and page or nil end
+-- (open: shown and not on its way in again)
+function ns.SideIsOpen() return side ~= nil and side:IsShown() and direction >= 0 end
+function ns.SidePage() return ns.SideIsOpen() and page or nil end
 function ns.Side() return side end
 
-function ns.SideClose()
-	if side and side:IsShown() then side:Hide() end
+-- Closed: slid back behind the sheet's edge (at once when asked, or when nothing moves: Instant).
+function ns.SideClose(instant)
+	if not (side and side:IsShown()) then return end
+	if Instant(instant) or not (owner and owner:IsShown()) then
+		Still()
+		progress = 0
+		side:Hide()
+	elseif direction >= 0 then
+		direction = -1
+		slider:SetScript("OnUpdate", Drive)
+	end
 end
 
 -- Why the pane did not open, kept for the sheet's log (/wanderer fiche dump) and, once a session when the sheet is
@@ -666,16 +799,17 @@ end
 -- The pieces of the kit the pane is made of.
 local PIECES = { "CreateWindow", "Header", "Tabs", "Table", "Beside", "CreateInput", "SmallButton", "ProgressLine", "PadWindow", "Rule", "Caps" }
 
-local function Open(key, sheet)
+local function Open(key, sheet, instant)
 	ns.SideAttach(sheet)
 	if not side then Create() end
 	if side:GetParent() ~= owner then side:SetParent(owner) end
-	Place()
-	if not side:IsShown() then side:Show() end
+	local fresh = not side:IsShown()
 	ShowPage(key)
+	Come(Instant(instant) or false)
+	return fresh
 end
 
-function ns.SideOpen(name)
+function ns.SideOpen(name, instant)
 	if not (D and Skin) then return Refuse("data or kit missing: " .. (D and "Wanderer" or "SideData.lua"), "kit") end
 	local key = KeyOf(name)
 	if not key then return Refuse("unknown page: " .. tostring(name), "unknown page") end
@@ -687,7 +821,7 @@ function ns.SideOpen(name)
 	if PanelOff() then return Refuse("panel rule", "panel rule") end
 	local sheet = ns.Sheet and ns.Sheet()
 	if not (sheet and sheet:IsShown()) then return Refuse("sheet hidden", "sheet hidden") end
-	local ok, problem = pcall(Open, key, sheet)
+	local ok, problem = pcall(Open, key, sheet, instant)
 	if not ok then
 		-- (half made: put away, never tried again this session; the game's page opens instead)
 		broken = "error: " .. tostring(problem)
@@ -703,7 +837,7 @@ function ns.SideToggle(name)
 	local key = D and KeyOf(name)
 	if D and not key then return Refuse("unknown page: " .. tostring(name), "unknown page") end
 	if not D then return Refuse("data or kit missing: SideData.lua", "kit") end
-	if side and side:IsShown() and page == key then
+	if ns.SideIsOpen() and page == key then
 		ns.SideClose()
 		return true
 	end

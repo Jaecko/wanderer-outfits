@@ -30,13 +30,16 @@ function ns.SideKey(page)
 	if InCombatLockdown() or not ns.SideWanted() or ns.DB().sheetGame == true then return Game() end
 	if ns.SideIsOpen() and ns.SidePage() == page then return ns.SideClose() end
 	local sheet = ns.Sheet and ns.Sheet()
+	local instant = false
 	if not (sheet and sheet:IsShown()) then
-		-- (the way the game's key opens the sheet: its equipment page, Wanderer's sheet taking its place)
+		-- (the way the game's key opens the sheet: its equipment page, Wanderer's sheet taking its place; the pane
+		-- is there with it, not sliding out of it)
+		instant = true
 		local toggle = rawget(_G, "ToggleCharacter")
 		if toggle then Safe(toggle, "PaperDollFrame", true) end
 		sheet = ns.Sheet and ns.Sheet()
 	end
-	if sheet and sheet:IsShown() and ns.SideOpen(page) then return end
+	if sheet and sheet:IsShown() and ns.SideOpen(page, instant) then return end
 	Game()
 end
 

@@ -272,6 +272,18 @@ local LOCALES = {
 		SIDE_WEEK_FULL_LEFT = "This week: %s, limit reached, new week in %s",
 		SIDE_WEEK_LEFT = "This week: %s / %s, new week in %s",
 		SIDE_CANNOT = "The side pane cannot open here: the game's own page opens instead.",
+		SIDE_TIME_DH = "%d d %d h",
+		SIDE_TIME_HM = "%d h %d min",
+		SIDE_TIME_M = "%d min",
+		SIDE_FIG_NONE = "None",
+		SIDE_FIG_NO_RANK = "None yet",
+		SIDE_FIG_FIRST_RANK = "No rank yet. The first to win: %s",
+		SIDE_FIG_TOPPED = "Maximum",
+		SIDE_FIG_SEASON_NUMBER = "Season",
+		SIDE_FIG_SEASON_NUMBER_TIP = "The current PvP season.",
+		SIDE_WEEK_SHORT = "Week: %s / %s · %s",
+		SIDE_WEEK_FULL_SHORT = "Week limit reached · %s",
+		SIDE_PVP_WEEK_SHORT = "%s left this week · %s",
 	},
 }
 ns.LOCALES = LOCALES
