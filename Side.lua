@@ -145,9 +145,12 @@ end
 -- The controller back on a page's bookmark (the drawer shut by its button: the focus goes where it came from).
 function ns.SideFocusTab(key)
 	if not (Skin and Skin.PadChoose) then return end
+	-- (a moment after the controller's own turn to the sheet, which comes with the drawer's hiding)
 	C_Timer.After(0, function()
-		local tab = tabs and tabs.byKey[key]
-		if tab and tab:IsVisible() and owner then Skin.PadChoose(tab, owner) end
+		C_Timer.After(0, function()
+			local tab = tabs and tabs.byKey[key]
+			if tab and tab:IsVisible() and owner then Skin.PadChoose(tab, owner) end
+		end)
 	end)
 end
 function ns.SideTabs() return tabs end
@@ -545,18 +548,24 @@ local function Jump(step)
 end
 
 local function StepPage(step)
+	-- (the pages the game has: those with a bookmark)
+	local order = {}
+	for _, key in ipairs(D.order) do
+		if rawget(_G, D.pages[key].frame) ~= nil then order[#order + 1] = key end
+	end
+	if not order[1] then return end
 	local at = 0
 	if side and side:IsShown() and going >= 0 and page then
-		for index, key in ipairs(D.order) do
+		for index, key in ipairs(order) do
 			if key == page then at = index end
 		end
 	end
 	if at == 0 then
 		-- (from the sheet alone: RB opens the first page, LB the last)
-		if owner and owner:IsShown() then ns.SideOpen(D.order[step > 0 and 1 or #D.order]) end
+		if owner and owner:IsShown() then ns.SideOpen(order[step > 0 and 1 or #order]) end
 		return
 	end
-	ShowPage(D.order[(at - 1 + step) % #D.order + 1])
+	ShowPage(order[(at - 1 + step) % #order + 1])
 end
 
 -- The pane --------------------------------------------------------------------------------------------------------------
@@ -733,7 +742,8 @@ local function Create()
 	-- (the search, the figures: read by the pointer, never where the controller starts)
 	side.search.padHeading = true
 
-	side:SetScript("OnHide", function(self)
+	side:HookScript("OnHide", function(self)
+		if self.retired then return end
 		if page and search == "" then Mem().scroll[page] = self.list.offset end
 		self.events:UnregisterAllEvents()
 		Tick(false)
@@ -827,7 +837,7 @@ local function CheckLook()
 	end
 	if side and side.game ~= game then
 		ns.SideClose(true)
-		side:SetScript("OnHide", nil)
+		side.retired = true
 		side:Hide()
 		if UISpecialFrames then
 			for index = #UISpecialFrames, 1, -1 do
@@ -918,10 +928,15 @@ local function Open(key, sheet, instant)
 	Come(Instant(instant) or false)
 	-- (a controller: its focus goes into the list of the drawer, never left on a piece of the sheet that is gone)
 	if fresh and U.UsingPad and U.UsingPad() and Skin.PadChoose then
+		-- (a moment after the controller's own turn to the drawer, which comes with its showing)
 		C_Timer.After(0, function()
-			for _, row in ipairs(side.list.rows) do
-				if row:IsVisible() and row.entry and not row.entry.header then return Skin.PadChoose(row, side) end
-			end
+			C_Timer.After(0, function()
+				for _, row in ipairs(side.list.rows) do
+					if row:IsVisible() and row.entry and not row.entry.header then return Skin.PadChoose(row, side) end
+				end
+				-- (an empty page: its cross, a button of the drawer)
+				if side.closeButton then Skin.PadChoose(side.closeButton, side) end
+			end)
 		end)
 	end
 	return fresh
