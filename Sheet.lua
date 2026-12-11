@@ -46,10 +46,6 @@ local HAND_SLOTS = { 16, 17, 18 }
 local FIGHT_SLOTS = { [0] = true, [16] = true, [17] = true, [18] = true } -- (what the game lets you change in a fight)
 -- (pieces the kit's list of kinds leaves out: a shirt, a tabard, ammunition)
 local MORE_KINDS = { INVTYPE_BODY = { 4 }, INVTYPE_TABARD = { 19 }, INVTYPE_AMMO = { 0 } }
--- The game's other pages, in its order (each shown only when the game has it).
-local PAGES = { "ReputationFrame", "TokenFrame", "SkillsFrame", "PVPRankFrame", "StatisticsFrame" }
-local PAGE_WORDS = { ReputationFrame = "REPUTATION", TokenFrame = "CURRENCY", SkillsFrame = "SKILLS", PVPRankFrame = "PVP",
-	StatisticsFrame = "STATISTICS" }
 -- The fields the game's characteristics write on their frame (read back for their own tooltip).
 local FIELDS = { "tooltip", "tooltip2", "tooltip3", "tooltipLabel", "onEnterFunc", "UpdateTooltip", "numericValue", "damage",
 	"attackSpeed", "offhandDamage", "offhandAttackSpeed", "bonusDamage", "dps", "minModifier", "speed", "runSpeed",
@@ -961,36 +957,11 @@ local function DrawHeading()
 	if shown then window.itemLevel.number:SetText(tostring(math.floor(math.max(least, equipped)))) end
 end
 
--- The links to the game's other pages, at the foot: those the game has now.
-local function DrawPages()
-	local sheet = Game()
-	local previous
-	for _, link in ipairs(window.pages) do
-		local frame = rawget(_G, link.page)
-		local shown = frame ~= nil and not frame.hidden
-		if shown and link.page == "TokenFrame" then
-			if sheet and type(sheet.ShouldShowCurrencyTab) == "function" then
-				local ok, has = pcall(sheet.ShouldShowCurrencyTab, sheet)
-				shown = ok and has and true or false
-			elseif C_CurrencyInfo and C_CurrencyInfo.GetCurrencyListSize then
-				shown = (Clean(Safe(C_CurrencyInfo.GetCurrencyListSize)) or 0) > 0
-			end
-		end
-		link:SetShown(shown)
-		if shown then
-			link:ClearAllPoints()
-			if previous then link:SetPoint("LEFT", previous, "RIGHT", 6, 0) else link:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", window.margin, window.margin) end
-			previous = link
-		end
-	end
-end
-
 -- still: drawn as the window opens (it comes in a breath already: nothing more moves).
 local function Draw(still)
 	if not (window and window:IsShown()) then return end
 	DrawHeading()
 	for _, row in ipairs(slots) do FillSlot(row, still ~= true) end
-	DrawPages()
 	DrawSide()
 end
 ns.DrawSheet = Draw
@@ -1070,7 +1041,8 @@ function ns.SheetUseWanderer()
 	Sync()
 end
 
--- One of the game's pages (reputation, currency...): the game's sheet comes back on it.
+-- One of the game's pages (reputation, currency...), from a bookmark of the sheet's edge: the page in the side drawer, again the
+-- same page shuts it; the game's own sheet comes back on it only when the drawer cannot be (Side.lua says why).
 function ns.SheetOpenPage(page)
 	Log("click " .. tostring(page))
 	-- (the page in Wanderer's side pane, beside the sheet; the game's own window only when the pane cannot: Side.lua)
@@ -1316,17 +1288,7 @@ function ns.CreateSheet()
 		end,
 		onDraw = DrawTitles })
 	titlesPage.list:Fit(height)
-	-- The game's other pages, at the foot (each in the game's own word), and what was said.
-	window.pages = {}
-	for _, page in ipairs(PAGES) do
-		local info = rawget(_G, "characterFrameDisplayInfo")
-		local words = info and info[page] and info[page].title or rawget(_G, PAGE_WORDS[page]) or page
-		local link = Skin.SmallButton(window, words .. " " .. Skin.GlyphText("chevron", "label"), function() ns.SheetOpenPage(page) end,
-			L.GAME_PAGE_DESC, 20)
-		link.page = page
-		link:Hide()
-		window.pages[#window.pages + 1] = link
-	end
+	-- What was said (the pages of the game: bookmarks on the sheet's edge, Side.lua).
 	window.said = Skin.Text(window, "GameTooltipTextSmall", "muted")
 	window.said:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -(margin + SIDE + 24), margin + 4)
 	window.said:SetJustifyH("RIGHT")
@@ -1360,6 +1322,8 @@ function ns.CreateSheet()
 			if HideUIPanel and not (U.UsingPad and U.UsingPad()) then Safe(HideUIPanel, sheet) else sheet:Hide() end
 		end
 	end)
+	-- (its bookmarks and drawer: Side.lua)
+	if ns.SideAttach then ns.SideAttach(window) end
 	Skin.Get(window):Layout()
 	return window
 end
