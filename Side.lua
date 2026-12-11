@@ -26,7 +26,10 @@ local TAB_W, TAB_H = 44, 42 -- a bookmark on its outer edge
 local SLIDE = 0.17 -- seconds to come out or go in
 local ROW = 44 -- a line of the list
 local VALUE = 112 -- its value, at the right
-local DETAIL = 164 -- the detail under the list
+local DETAIL_BASE = 109 -- the detail under the list, with no action line and no other character (see DrawDetail)
+local ACTION_ROW = 26 -- a line of its actions
+local detailHeight = DETAIL_BASE
+local fitting = false
 local BAND = 38 -- the key figures
 local NAME = "WandererOutfitsSide"
 
@@ -149,7 +152,7 @@ local function MakeTabs()
 		tab.mark:SetWidth(3)
 		tab.mark:Hide()
 		tab:SetScript("OnEnter", function(self)
-			Skin.ShowTip(self, { D.pages[key].title() }, (side and side:IsShown() and side.onLeft or leftSide) and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+			Skin.ShowTip(self, { D.pages[key].title() }, ns.SideTipAnchor(self))
 		end)
 		tab:SetScript("OnLeave", function(self) Skin.HideTip(self, true) end)
 		tabs.byKey[key] = tab
@@ -420,30 +423,66 @@ local function Others(entry)
 	return text, all
 end
 
+-- Where a tip goes so that it stays on the screen: toward the side of the screen with the room (left of what is hovered when
+-- it stands in the right half, right of it in the left half).
+local function TipAnchor(frame)
+	local x = frame.GetCenter and frame:GetCenter()
+	local scale = frame.GetEffectiveScale and frame:GetEffectiveScale() or 1
+	local screen = (UIParent:GetRight() or 0) * (UIParent:GetEffectiveScale() or 1)
+	if type(x) == "number" and screen > 0 and x * scale > screen / 2 then return "ANCHOR_LEFT" end
+	return "ANCHOR_RIGHT"
+end
+ns.SideTipAnchor = TipAnchor
+
+-- A tip on a frame of the drawer, put on the side that has room (text or lines, or a function giving them).
+local function Tip(frame, lines)
+	frame:HookScript("OnEnter", function(self) Skin.ShowTip(self, type(lines) == "function" and lines(self) or lines, TipAnchor(self)) end)
+	frame:HookScript("OnLeave", function(self) Skin.HideTip(self, true) end)
+end
+
+-- The actions of the line (the pin is the star beside the title).
 local function Actions(entry)
 	local list = {}
-	local pinned = Pins()[entry.id] == true
-	list[1] = { label = Skin.GlyphText("star", pinned and "gold" or "label", 12) .. " " .. (pinned and L.SIDE_UNPIN or L.SIDE_PIN), tip = L.SIDE_PIN_TIP,
-		run = function() TogglePin(entry) end, local_ = true }
 	for _, action in ipairs(entry.detail and entry.detail.actions or {}) do list[#list + 1] = action end
 	return list
+end
+
+-- The list's rows for the room the detail leaves them.
+local function FitList()
+	if fitting or not (side and owner) then return end
+	local margin = Skin.Margin() + 8
+	local used = margin + 26 + 8 + BAND + 6 + 22 + 6
+	fitting = true
+	side.list:Fit(math.max(ROW, (owner:GetHeight() or 0) - used - detailHeight - margin - 8))
+	fitting = false
 end
 
 local function DrawDetail()
 	local detail = side.detail
 	local entry = Find(picked)
 	detail.empty:SetShown(entry == nil)
-	for _, part in ipairs({ detail.title, detail.value, detail.bar, detail.next, detail.text, detail.others }) do part:SetShown(entry ~= nil) end
+	for _, part in ipairs({ detail.title, detail.value, detail.bar, detail.next, detail.text, detail.others, detail.pin }) do part:SetShown(entry ~= nil) end
 	detail.othersTip:SetShown(false)
 	detail.textTip:SetShown(false)
 	for _, button in ipairs(detail.buttons) do
 		button:Hide()
 		if button.over and not InCombatLockdown() then button.over:Hide() end
 	end
-	if not entry then return end
+	if not entry then
+		detailHeight = DETAIL_BASE
+		detail:SetHeight(detailHeight)
+		return FitList()
+	end
 	detail.title:SetText(entry.name or "")
 	if entry.color then detail.title:SetTextColor(entry.color[1], entry.color[2], entry.color[3]) else detail.title:SetTextColor(Skin.COLORS.gold[1], Skin.COLORS.gold[2], Skin.COLORS.gold[3]) end
 	detail.value:SetText(entry.value or "")
+	-- (the title takes what the value and the star leave of the line)
+	local inner = detail:GetWidth() > 10 and detail:GetWidth() or (WIDTH - 40)
+	local valueWidth = U.Measure(detail.value, "GetStringWidth", 60)
+	detail.title:SetWidth(math.max(60, inner - 24 - 8 - valueWidth - 8))
+	local pinned = Pins()[entry.id] == true
+	detail.pin.role = pinned and "gold" or "label"
+	detail.pin:Tint(detail.pin.role)
 	detail.bar:SetShown(entry.share ~= nil)
 	if entry.share ~= nil then
 		detail.bar:Set(entry.share)
@@ -451,10 +490,11 @@ local function DrawDetail()
 		detail.bar.fill:SetColorTexture(c[1], c[2], c[3], 0.9)
 	end
 	detail.next:SetText(entry.next or "")
+	-- (what a line of the description holds is the line's; the rest in a tip)
 	local lines = entry.detail and entry.detail.lines or {}
 	local text = table.concat(lines, "\n")
 	detail.text:SetText(text)
-	detail.textTip.lines = #text > 120 and { entry.name, { text, 1, 1, 1 } } or nil
+	detail.textTip.lines = #text > 90 and { entry.name, { text, 1, 1, 1 } } or nil
 	detail.textTip:SetShown(detail.textTip.lines ~= nil)
 	local others, all = nil, nil
 	if entry.detail and entry.detail.others then others, all = Others(entry) end
@@ -462,29 +502,41 @@ local function DrawDetail()
 	detail.others:SetShown(others ~= nil)
 	detail.othersTip.lines = all
 	detail.othersTip:SetShown(all ~= nil)
-	-- The actions, in as many lines as they need.
-	local x, y = 0, 0
-	local avail = detail:GetWidth() > 10 and detail:GetWidth() or (WIDTH - 40)
-	for index, action in ipairs(Actions(entry)) do
+	-- The actions: each measured, set in lines that fit the width, as many lines as it takes (the detail grows, the list
+	-- above shrinks): never anything under the drawer's edge. A button wider than a line is cut to the line.
+	local actions = Actions(entry)
+	local x, row = 0, 0
+	local places = {}
+	for index, action in ipairs(actions) do
 		local button = detail.buttons[index]
 		if not button then
 			button = Skin.SmallButton(detail, "", function(self)
 				local run = self.action and self.action.run
 				if not run then return end
 				run()
-				-- (what the game did, read again once it has answered; a pin is ours, drawn already)
-				if not self.action.local_ then C_Timer.After(0.1, refresh) end
-			end, function(self) return self.action and self.action.tip end)
-			button.padTip = nil
+				-- (what the game did, read again once it has answered)
+				C_Timer.After(0.1, refresh)
+			end)
+			Tip(button, function(self) return self.action and self.action.tip end)
 			detail.buttons[index] = button
 		end
 		button.action = action
 		local label = action.label
 		if action.game then label = label .. " " .. Skin.GlyphText("chevron", "label") end
 		button:SetLabel(label)
-		if x > 0 and x + button:GetWidth() > avail then x, y = 0, y + 26 end
+		if button:GetWidth() > inner then button:SetWidth(inner) end
+		if x > 0 and x + button:GetWidth() > inner then x, row = 0, row + 1 end
+		places[index] = { x = x, row = row }
+		x = x + button:GetWidth() + 6
+	end
+	local rows = #actions > 0 and (row + 1) or 0
+	detailHeight = DETAIL_BASE + (others and 16 or 0) + rows * ACTION_ROW
+	detail:SetHeight(detailHeight)
+	for index, action in ipairs(actions) do
+		local button = detail.buttons[index]
 		button:ClearAllPoints()
-		button:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", x, -y)
+		-- (the first line at the top of the block, the last at the bottom)
+		button:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", places[index].x, (rows - 1 - places[index].row) * ACTION_ROW + 2)
 		button:Show()
 		-- (the game's page: a secure button over it clicks the game's tab; never made, moved or shown in a fight)
 		if not InCombatLockdown() then
@@ -498,15 +550,11 @@ local function DrawDetail()
 				ns.SecureSet(button.over)
 			end
 		end
-		x = x + button:GetWidth() + 6
 	end
 	detail.others:ClearAllPoints()
-	detail.others:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, 30 + y)
-	detail.others:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", 0, 30 + y)
-	-- (a second line of buttons lifts the words above it)
-	detail.text:ClearAllPoints()
-	detail.text:SetPoint("TOPLEFT", detail.next, "BOTTOMLEFT", 0, -4)
-	detail.text:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
+	detail.others:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, rows * ACTION_ROW + 4)
+	detail.others:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", 0, rows * ACTION_ROW + 4)
+	FitList()
 end
 
 -- Drawing everything, in order.
@@ -658,7 +706,7 @@ local function Create()
 		slot.value:SetPoint("TOPLEFT", slot.label, "BOTTOMLEFT", 0, -3)
 		slot.value:SetPoint("RIGHT", slot, "RIGHT", 0, 0)
 		slot.value:SetWordWrap(false)
-		Skin.Tooltip(slot, function(self) return self.tip end)
+		Tip(slot, function(self) return self.tip end)
 		slot:Hide()
 		side.figures[index] = slot
 	end
@@ -715,13 +763,25 @@ local function Create()
 		end)
 		row.fold:Hide()
 		row.padTip = nil
+		-- (the line's own tip, the kit's but put on the side of the screen with the room, never cut by its edge)
+		row:SetScript("OnEnter", function(self)
+			local entry = self.entry
+			if not entry or entry.header then return end
+			self.hover:SetShown(not self.chosen:IsShown())
+			local tip = entry.tip
+			if not tip and self.name:IsTruncated() then tip = self.name:GetText() end
+			if not tip then return end
+			GameTooltip:SetOwner(self, TipAnchor(self))
+			for _, words in ipairs(type(tip) == "table" and tip or { tip }) do GameTooltip:AddLine(words, 1, 1, 1, true) end
+			GameTooltip:Show()
+		end)
 	end
 
 	-- The detail.
 	local detail = CreateFrame("Frame", nil, side)
 	detail:SetPoint("BOTTOMLEFT", side, "BOTTOMLEFT", margin, margin)
 	detail:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", -margin, margin)
-	detail:SetHeight(DETAIL)
+	detail:SetHeight(detailHeight)
 	side.detail = detail
 	local line = Skin.Rule(detail, false, 0.16)
 	line:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, 0)
@@ -729,33 +789,43 @@ local function Create()
 	detail.empty = Skin.Text(detail, "GameTooltipText", "muted")
 	detail.empty:SetPoint("TOP", detail, "TOP", 0, -50)
 	detail.empty:SetText(L.SIDE_PICK)
+	-- (the star at the end of the title's line pins the line; its value just before it)
+	detail.pin = Skin.GlyphButton(detail, "star", 14, function()
+		local entry = Find(picked)
+		local pinned = entry and Pins()[entry.id] == true
+		return { pinned and L.SIDE_UNPIN or L.SIDE_PIN, { L.SIDE_PIN_TIP, 1, 1, 1 } }
+	end, function()
+		local entry = Find(picked)
+		if entry then TogglePin(entry) end
+	end)
+	detail.pin:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -6)
 	detail.title = Skin.Text(detail, "GameFontNormal", "gold")
 	detail.title:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -10)
-	detail.title:SetPoint("RIGHT", detail, "RIGHT", -(VALUE + 4), 0)
+	detail.title:SetWidth(200)
 	detail.title:SetWordWrap(false)
 	detail.value = Skin.Text(detail, "GameTooltipText", "text")
-	detail.value:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -10)
+	detail.value:SetPoint("TOPRIGHT", detail.pin, "TOPLEFT", -8, -2)
 	detail.value:SetJustifyH("RIGHT")
 	detail.bar = Skin.ProgressLine(detail, 5)
-	detail.bar:SetPoint("TOPLEFT", detail.title, "BOTTOMLEFT", 0, -6)
-	detail.bar:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -34)
+	detail.bar:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -30)
+	detail.bar:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -30)
 	detail.next = Skin.Text(detail, "GameTooltipTextSmall", "soft")
-	detail.next:SetPoint("TOPLEFT", detail.bar, "BOTTOMLEFT", 0, -4)
-	detail.next:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -42)
+	detail.next:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -40)
+	detail.next:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -40)
 	detail.next:SetJustifyV("TOP")
 	detail.next:SetHeight(28)
 	detail.next:SetMaxLines(2)
 	detail.text = Skin.Text(detail, "GameTooltipTextSmall", "muted")
-	detail.text:SetPoint("TOPLEFT", detail.next, "BOTTOMLEFT", 0, -4)
-	detail.text:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
+	detail.text:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -72)
+	detail.text:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -72)
 	detail.text:SetJustifyV("TOP")
-	detail.text:SetHeight(38)
-	detail.text:SetMaxLines(3)
+	detail.text:SetHeight(26)
+	detail.text:SetMaxLines(2)
 	detail.textTip = CreateFrame("Frame", nil, detail)
 	detail.textTip:SetAllPoints(detail.text)
 	detail.textTip:EnableMouse(true)
 	detail.textTip.padTip = true
-	Skin.Tooltip(detail.textTip, function(self) return self.lines end)
+	Tip(detail.textTip, function(self) return self.lines end)
 	detail.others = Skin.Text(detail, "GameTooltipTextSmall", "soft")
 	detail.others:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, 30)
 	detail.others:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", 0, 30)
@@ -764,7 +834,7 @@ local function Create()
 	detail.othersTip:SetAllPoints(detail.others)
 	detail.othersTip:EnableMouse(true)
 	detail.othersTip.padTip = true
-	Skin.Tooltip(detail.othersTip, function(self) return self.lines end)
+	Tip(detail.othersTip, function(self) return self.lines end)
 	detail.buttons = {}
 
 	-- Events: only the page shown listens (registered at each page, gathered by a moment).
@@ -860,9 +930,7 @@ local function Place()
 	local height = owner:GetHeight() or 0
 	-- (the room the drawer and its bookmarks need, on the side the screen leaves: Skin.Beside says which)
 	side.onLeft = Skin.Beside(side, owner, WIDTH + TAB_W, 0, height)
-	local margin = Skin.Margin() + 8
-	local used = margin + 26 + 8 + BAND + 6 + 22 + 6
-	side.list:Fit(math.max(ROW, height - used - DETAIL - margin - 8))
+	FitList()
 	ns.SidePlaceTabs()
 end
 
