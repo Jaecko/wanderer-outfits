@@ -309,7 +309,6 @@ local function Choose(entry)
 end
 
 local GREY = { 0.6, 0.6, 0.62 }
-local RED = { 0.94, 0.54, 0.49 }
 
 -- A line of the list drawn beyond what the kit's table does: its words under its name, its bar, a star when it is
 -- pinned; a header with its fold sign.
@@ -344,7 +343,7 @@ local function Dress(row, entry)
 	if entry.share ~= nil then
 		row.bar:Set(entry.share)
 		local c = entry.share >= 1 and Skin.COLORS.good or Skin.COLORS.gold
-		if entry.color == RED then c = RED end
+		if entry.color == Skin.COLORS.bad then c = entry.color end
 		row.bar.fill:SetColorTexture(c[1], c[2], c[3], 0.9)
 		row.bar:SetShown(true)
 	end

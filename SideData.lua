@@ -280,7 +280,7 @@ local function FactionEntry(item)
 	local active = not (C_Reputation.IsFactionActive and Clean(Safe(C_Reputation.IsFactionActive, index)) == false)
 	local entry = { id = "rep:" .. (id ~= 0 and id or data.name), name = data.name, icon = ICON.reputation, share = bar.share,
 		value = bar.value, next = bar.next, inactive = not active, bar = bar, raw = bar.raw }
-	if data.atWarWith then entry.color = { 0.94, 0.54, 0.49 } end
+	if data.atWarWith then entry.color = Skin.COLORS.bad end
 	local flags = {}
 	if bar.standing and bar.standing ~= "" and bar.value ~= bar.standing then flags[#flags + 1] = bar.standing end
 	if data.atWarWith then flags[#flags + 1] = L.SIDE_AT_WAR end
