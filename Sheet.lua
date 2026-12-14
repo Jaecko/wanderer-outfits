@@ -413,13 +413,19 @@ local function FitSquare(card, index)
 	square:RegisterForClicks("LeftButtonUp")
 	square:SetScript("OnEnter", function(self)
 		if not self.piece then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		if not Safe(GameTooltip.SetBagItem, GameTooltip, self.piece.bag, self.piece.place) and self.piece.link then
-			GameTooltip:SetHyperlink(self.piece.link)
+		if Skin.ShowGameTip then
+			Skin.ShowGameTip(self, function(tip)
+				local piece = self.piece
+				if Safe(tip.SetBagItem, tip, piece.bag, piece.place) then return true end
+				if piece.link then
+					tip:SetHyperlink(piece.link)
+					return true
+				end
+				return false
+			end, "ANCHOR_RIGHT")
 		end
-		GameTooltip:Show()
 	end)
-	square:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	square:SetScript("OnLeave", function(self) Skin.HideTip(self) end)
 	square:SetScript("OnClick", function(self)
 		if not self.piece then return end
 		-- (Shift links it, Ctrl tries it on: never put on then)
@@ -489,16 +495,17 @@ ns.Fitting = function() return flyout end -- (tests)
 
 local function SlotEnter(self)
 	hovered = self
-	GameTooltip:SetOwner(self, self.side == "right" and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
-	local shown = self.link and Clean(Safe(GameTooltip.SetInventoryItem, GameTooltip, "player", self.slot))
-	if not shown then GameTooltip:SetText(SlotName(self.slot)) end
-	GameTooltip:Show()
+	local anchor = self.side == "right" and "ANCHOR_LEFT" or "ANCHOR_RIGHT"
+	local shown = self.link and Skin.ShowGameTip and Skin.ShowGameTip(self, function(tip)
+		return Clean(Safe(tip.SetInventoryItem, tip, "player", self.slot)) and true or false
+	end, anchor)
+	if not shown then Skin.ShowTip(self, { { SlotName(self.slot), 1, 1, 1 } }, anchor) end
 	if IsAltKeyDown and IsAltKeyDown() then ns.ShowFitting(self, true) end
 end
 
 local function SlotLeave(self)
 	if hovered == self then hovered = nil end
-	GameTooltip:Hide()
+	Skin.HideTip(self)
 	if API("ResetCursor") then API("ResetCursor")() end
 end
 

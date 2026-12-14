@@ -770,9 +770,12 @@ local function Create()
 			local tip = entry.tip
 			if not tip and self.name:IsTruncated() then tip = self.name:GetText() end
 			if not tip then return end
-			GameTooltip:SetOwner(self, TipAnchor(self))
-			for _, words in ipairs(type(tip) == "table" and tip or { tip }) do GameTooltip:AddLine(words, 1, 1, 1, true) end
-			GameTooltip:Show()
+			local lines = tip
+			if type(tip) == "table" then
+				lines = {}
+				for index, words in ipairs(tip) do lines[index] = { words, 1, 1, 1 } end
+			end
+			Skin.ShowTip(self, lines, TipAnchor(self))
 		end)
 	end
 
