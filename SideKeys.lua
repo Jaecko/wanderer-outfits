@@ -82,9 +82,13 @@ function ns.SecureButton(name, parent, target, post)
 end
 
 -- A secure button laid over another (ours, a cross, an action): it takes the click, the hover still reaches the one below.
+-- (named: a controller's key clicks a secure button by its name, the only press the game takes there)
+local overs = 0
 function ns.SecureOver(under, target, post)
-	local button = ns.SecureButton(nil, under:GetParent() or under, target, post)
+	overs = overs + 1
+	local button = ns.SecureButton("WandererOutfitsOver" .. overs, under:GetParent() or under, target, post)
 	if not button then return nil end
+	button.padPrimary = "LeftButton"
 	button:SetAllPoints(under)
 	button:SetFrameLevel((under:GetFrameLevel() or 1) + 4)
 	for _, script in ipairs({ "OnEnter", "OnLeave" }) do

@@ -139,7 +139,7 @@ local function MakeTabs()
 		tab:SetSize(TAB_W, TAB_H)
 		tab.key = key
 		-- (never where the controller starts: the sheet's own pieces first)
-		tab.padHeading = true
+		tab.padHeading, tab.padOutside = true, true -- (it stands beside the sheet)
 		tab.ground = tab:CreateTexture(nil, "BACKGROUND")
 		tab.ground:SetAllPoints()
 		if tabs.look then tab.ground:SetColorTexture(0, 0, 0, 0.6) else tab.ground:SetColorTexture(0.05, 0.06, 0.08, 0.92) end
@@ -314,7 +314,8 @@ local GREY = { 0.6, 0.6, 0.62 }
 -- pinned; a header with its fold sign.
 local function Dress(row, entry)
 	local header = entry and entry.header ~= nil
-	row.padIgnored = header and true or nil
+	-- (a header: its fold button is the controller's stop, not the line under it)
+	row.padPass = header and true or nil
 	row.fold:SetShown(header)
 	row.sign:SetShown(header)
 	row.pin:SetShown(not header and entry ~= nil and Pins()[entry.id] == true)
