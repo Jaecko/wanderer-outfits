@@ -1021,6 +1021,8 @@ local function Hook()
 	local sheet, doll = Game(), Doll()
 	if hooked or not (sheet and doll and Skin.AsideGameWindow) then return end
 	hooked = true
+	-- Kept off-screen for now, not tucked: the sheet is also the game's own page for reputation, currency and the others, shown
+	-- by its tabs and the micro button at any time (Away() only holds while ours is the one in use), and Sync below reads it.
 	placeGame = Skin.AsideGameWindow(sheet, Away)
 	sheet:HookScript("OnShow", Sync)
 	sheet:HookScript("OnHide", Sync)
