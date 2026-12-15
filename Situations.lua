@@ -30,11 +30,10 @@ local WEAPONS = { [16] = true, [17] = true, [18] = true }
 
 local function Settings() return ns.Settings and ns.Settings() or nil end
 
--- On: the option, nobody else dressing you by itself.
+-- On: the option.
 function ns.SituationsOn()
 	local settings = Settings()
-	if not (settings and settings.enabled and settings.situations ~= false) then return false end
-	return not (ns.OtherSwaps() or ns.NaowhSwaps())
+	return settings and settings.enabled and settings.situations ~= false and true or false
 end
 
 -- An outfit's situation: { kind, zones } or nil.

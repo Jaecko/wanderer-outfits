@@ -701,37 +701,24 @@ function ns.Init()
 			end), enabled, on)
 			-- (the character key: Wanderer's sheet in place of the game's)
 			o.Under(o.Checkbox("outfits", "sheet", L.SHEET, L.SHEET_DESC, ns.Changed), enabled, on)
-			-- (an option whose job another addon does, ItemRack: greyed, with its name)
-			local function Yield(widget) return o.Yield(widget, "gearSwap") end
 			o.Header(L.SECTION_AUTOMATIONS)
-			-- (Naowh Forever's sets changing your gear themselves: the situations step aside, and say so)
-			if ns.NaowhSwaps() then
-				o.Under(o.Checkbox("outfits", "situations", L.SITUATIONS_ASIDE, L.WEAPONS_ON_MOUNT_ASIDE_DESC), enabled, function() return false end)
-			else
-				o.Under(Yield(o.Checkbox("outfits", "situations", L.SITUATIONS, L.SITUATIONS_DESC, ns.Changed)), enabled, on)
-			end
+			o.Under(o.Checkbox("outfits", "situations", L.SITUATIONS, L.SITUATIONS_DESC, ns.Changed), enabled, on)
 			o.Under(o.Checkbox("outfits", "suggest", L.SUGGEST, L.SUGGEST_DESC), enabled, on)
 			local onCast = o.Checkbox("outfits", "poleOnCast", L.POLE_ON_CAST, L.POLE_ON_CAST_DESC)
 			if type(onCast) == "table" then onCast.descPad = L.POLE_ON_CAST_DESC_PAD end -- (the double click is the mouse's)
-			o.Under(Yield(onCast), enabled, on)
+			o.Under(onCast, enabled, on)
 			-- (it acts on Wanderer's fishing double click: greyed while that is off, saying so)
 			o.Needs(onCast, function()
 				local fishing = W.Settings("fishing")
 				return fishing and fishing.doubleClick and true or false
 			end, L.FISHING_DOUBLE_CLICK)
-			-- (Naowh Forever's gear sets changing your gear themselves: this one steps aside, and says so)
-			if ns.NaowhSwaps() then
-				o.Under(o.Checkbox("outfits", "weaponsOnMount", L.WEAPONS_ON_MOUNT_ASIDE, L.WEAPONS_ON_MOUNT_ASIDE_DESC), enabled,
-					function() return false end)
-			else
-				local onMount = o.Checkbox("outfits", "weaponsOnMount", L.WEAPONS_ON_MOUNT, L.WEAPONS_ON_MOUNT_DESC)
-				o.Under(Yield(onMount), enabled, on)
-				-- (the pole on cast already gives your weapons back on a mount: greyed then, saying so)
-				o.Needs(onMount, function()
-					local settings = Settings()
-					return not (settings and settings.poleOnCast)
-				end, L.MOUNT_IN_POLE_ON_CAST)
-			end
+			local onMount = o.Checkbox("outfits", "weaponsOnMount", L.WEAPONS_ON_MOUNT, L.WEAPONS_ON_MOUNT_DESC)
+			o.Under(onMount, enabled, on)
+			-- (the pole on cast already gives your weapons back on a mount: greyed then, saying so)
+			o.Needs(onMount, function()
+				local settings = Settings()
+				return not (settings and settings.poleOnCast)
+			end, L.MOUNT_IN_POLE_ON_CAST)
 		end,
 	})
 	SLASH_WANDEREROUTFITS1 = "/woutfits"

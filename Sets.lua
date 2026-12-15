@@ -792,32 +792,10 @@ function ns.WeaponsBack(quiet)
 	return true
 end
 
--- Naowh Forever's gear sets, when they change your gear by themselves (a set for riding, or for resting): what
--- Outfits would change on a mount steps aside then, so both never dress you at the same moment.
-function ns.NaowhSwaps()
-	local naowh = _G.NaowhForever
-	local sets = type(naowh) == "table" and naowh.GearSets
-	if type(sets) ~= "table" or type(sets.On) ~= "function" then return false end
-	local ok, on = pcall(sets.On)
-	if not (ok and on) then return false end
-	local settings = naowh.QoLSettings
-	if type(settings) == "table" and type(settings.Get) == "function" then
-		local okMounted, mounted = pcall(settings.Get, "gearMounted")
-		local okResting, resting = pcall(settings.Get, "gearResting")
-		if okMounted and okResting then
-			return (type(mounted) == "string" and mounted ~= "") or (type(resting) == "string" and resting ~= "") or false
-		end
-	end
-	return true
-end
-
--- Another addon changing your gear by itself (ItemRack): what Outfits would change on its own steps aside.
-function ns.OtherSwaps() return W and W.Yields and W.Yields("gearSwap") or nil end
-
--- Your weapons back by themselves (an option): when you mount (unless Naowh Forever or another addon dresses you then).
+-- Your weapons back by themselves (an option): when you mount.
 local function BackOnMount()
 	local db = DB()
-	if not (db.beforePole and U.HasFishingPole()) or ns.NaowhSwaps() or ns.OtherSwaps() then return end
+	if not (db.beforePole and U.HasFishingPole()) then return end
 	ns.WeaponsBack(true)
 end
 
@@ -859,10 +837,6 @@ end
 local function Over(why)
 	watch.on, watch.ended = false, why
 	if not (DB().beforePole and U.HasFishingPole()) then return end
-	if ns.OtherSwaps() then
-		watch.ended = why .. ", left to " .. tostring(ns.OtherSwaps())
-		return
-	end
 	ns.WeaponsBack(true)
 end
 
@@ -923,8 +897,7 @@ function ns.PoleDebug()
 		("remembered: main %s, off %s"):format(Where(before and before[MAIN_HAND]), Where(before and before[OFF_HAND])),
 		("watch: %s, %s s since a line, place %s, %s yd away"):format(tostring(watch.on), watch.on and tostring(math.floor(now - watch.last)) or "-",
 			x and "known" or "unknown", (x and watch.x) and tostring(math.floor(math.sqrt((x - watch.x) ^ 2 + (y - watch.y) ^ 2))) or "-"),
-		("last end: %s; last ask from Wanderer: %s; another addon: %s; Naowh sets: %s"):format(tostring(watch.ended),
-			tostring(ns.poleAsk), tostring(ns.OtherSwaps()), tostring(ns.NaowhSwaps())),
+		("last end: %s; last ask from Wanderer: %s"):format(tostring(watch.ended), tostring(ns.poleAsk)),
 		("note: %s; map %s"):format(tostring(ns.poleNote), tostring(map)),
 		"moments: " .. (ns.SituationWords and ns.SituationWords() or "-"),
 	}
@@ -982,7 +955,7 @@ function ns.InitSets()
 	function ns.OnNoPole(stage)
 		ns.poleAsk = tostring(stage) .. " at " .. math.floor(GetTime())
 		local settings = ns.Settings()
-		if not (settings and settings.enabled and settings.poleOnCast) or ns.OtherSwaps() then return false end
+		if not (settings and settings.enabled and settings.poleOnCast) then return false end
 		if stage == "cast" then
 			if DB().beforePole then Watch() end
 			return true

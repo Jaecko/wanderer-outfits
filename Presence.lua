@@ -153,7 +153,7 @@ end
 
 -- Pieces made for a moment you carry or wear, no outfit taking them, never suggested to this character: one notice.
 function ns.Suggest()
-	if not On("suggest") or ns.OtherSwaps() or InCombatLockdown() then return end
+	if not On("suggest") or InCombatLockdown() then return end
 	local told = ns.DB().suggested or {}
 	ns.DB().suggested = told
 	local found = {}
@@ -253,11 +253,11 @@ local function Pieces()
 	return pieces
 end
 local function BagsThere() return type(WandererBags) == "table" end
--- (its own squares say it: only while its window has the bags, not turned off nor left to another bags addon)
+-- (its own squares say it: only while its window has the bags, not turned off)
 local function BagsSayIt()
 	if not BagsThere() then return false end
 	local settings = W.Settings and W.Settings("bags")
-	return settings and settings.enabled and not (W.Yields and W.Yields("bags")) and true or false
+	return settings and settings.enabled and true or false
 end
 
 local function InitWithoutBags()
