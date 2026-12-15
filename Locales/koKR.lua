@@ -277,4 +277,6 @@ ns.LOCALES.koKR = {
 	SIDE_WEEK_SHORT = "이번 주: %s / %s · %s",
 	SIDE_WEEK_FULL_SHORT = "주간 한도 도달 · %s",
 	SIDE_PVP_WEEK_SHORT = "이번 주 %s 남음 · %s",
+	GEAR_LOG = "내 장비를 파일로 남기기",
+	GEAR_LOG_DESC = "장비를 바꿀 때마다 착용 장비, 특성, 능력치를 나중에 분석할 수 있도록 남깁니다. 게임은 접속을 종료하거나 UI를 다시 불러올 때 파일을 씁니다: 캐릭터 폴더의 SavedVariables\\WandererOutfits.lua",
 }

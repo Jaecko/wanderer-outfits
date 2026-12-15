@@ -281,6 +281,8 @@ local LOCALES = {
 		SIDE_WEEK_SHORT = "Week: %s / %s · %s",
 		SIDE_WEEK_FULL_SHORT = "Week limit reached · %s",
 		SIDE_PVP_WEEK_SHORT = "%s left this week · %s",
+		GEAR_LOG = "Keep my gear in a file",
+		GEAR_LOG_DESC = "At each change of gear, what you wear, your talents and your characteristics are kept for a later study. The game writes the file when you log out or reload: SavedVariables\\WandererOutfits.lua, in your character's folder.",
 	},
 }
 ns.LOCALES = LOCALES

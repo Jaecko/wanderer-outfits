@@ -277,4 +277,6 @@ ns.LOCALES.zhTW = {
 	SIDE_WEEK_SHORT = "本週：%s / %s · %s",
 	SIDE_WEEK_FULL_SHORT = "已達本週上限 · %s",
 	SIDE_PVP_WEEK_SHORT = "本週還差%s · %s",
+	GEAR_LOG = "將我的裝備儲存到檔案",
+	GEAR_LOG_DESC = "每次更換裝備時，都會儲存你的裝備、天賦和屬性，供日後分析。遊戲在登出或重新載入介面時寫入檔案：角色資料夾中的 SavedVariables\\WandererOutfits.lua",
 }

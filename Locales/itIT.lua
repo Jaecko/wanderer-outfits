@@ -277,4 +277,6 @@ ns.LOCALES.itIT = {
 	SIDE_WEEK_SHORT = "Settimana: %s / %s · %s",
 	SIDE_WEEK_FULL_SHORT = "Limite settimanale raggiunto · %s",
 	SIDE_PVP_WEEK_SHORT = "Mancano %s questa settimana · %s",
+	GEAR_LOG = "Conservare il mio equipaggiamento in un file",
+	GEAR_LOG_DESC = "A ogni cambio di equipaggiamento, ciò che indossi, i tuoi talenti e le tue caratteristiche vengono conservati per un'analisi futura. Il gioco scrive il file quando esci o ricarichi: SavedVariables\\WandererOutfits.lua, nella cartella del tuo personaggio.",
 }

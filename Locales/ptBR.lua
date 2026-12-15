@@ -277,4 +277,6 @@ ns.LOCALES.ptBR = {
 	SIDE_WEEK_SHORT = "Semana: %s / %s · %s",
 	SIDE_WEEK_FULL_SHORT = "Limite semanal atingido · %s",
 	SIDE_PVP_WEEK_SHORT = "Faltam %s esta semana · %s",
+	GEAR_LOG = "Guardar meu equipamento em um arquivo",
+	GEAR_LOG_DESC = "A cada troca de equipamento, o que você usa, seus talentos e seus atributos são guardados para uma análise futura. O jogo grava o arquivo ao sair ou recarregar: SavedVariables\\WandererOutfits.lua, na pasta do seu personagem.",
 }
