@@ -17,7 +17,7 @@ local ItemClick = U and rawget(U, "ItemClick") or function(link)
 	if link and IsModifiedClick() and HandleModifiedItemClick then HandleModifiedItemClick(link) return true end
 end
 
-local WIDTH, ROWS, ROW_HEIGHT = 440, 5, 54
+local WIDTH, MIN_WIDTH, ROWS, ROW_HEIGHT = 440, 380, 5, 54
 local STRIP_SQUARE, STRIP_GAP, STRIP_PER_ROW = 22, 3, 10
 local STRIP_HINT = 16 -- the line under the pieces
 local WHEN_WIDTH, WHEN_BUTTON = 266, 22
@@ -27,7 +27,7 @@ local RENAME_ICON = "Interface\\Buttons\\UI-GuildButton-PublicNote-Up"
 local NAME_MOST = 16 -- (the game's own outfit names take no more: a longer one would be refused)
 local BANKER = "Interface\\Minimap\\Tracking\\Banker"
 
-local window, list, pole
+local window, list, pole, foot
 
 local function Settings() return W and W.Settings and W.Settings("outfits") or nil end
 ns.Settings = Settings
@@ -481,16 +481,18 @@ local function Draw()
 		local set = sets[offset + index]
 		if set then
 			local summary = ns.Summary(set, bagIndex)
+			local text, role = StateLine(set, summary)
+			-- (when it goes on by itself, first)
+			local whenWords = ns.WhenWords(set.name)
+			-- (what it is now in whole in the tip: the row may be too narrow for it)
 			row:Fill({ id = set.id, name = set.name, icon = set.icon, equipped = set.equipped, color = set.equipped and Skin.COLORS.gold or nil,
-				tip = { set.name, (U.UsingPad and U.UsingPad()) and L.ROW_TIP_PAD or L.ROW_TIP } }, set.equipped, {}, nil, nil, not set.equipped and L.ACT_WEAR or nil, function() ns.WearSet(set.id) end)
+				tip = { set.name, (whenWords and (whenWords .. "  ·  ") or "") .. text, (U.UsingPad and U.UsingPad()) and L.ROW_TIP_PAD or L.ROW_TIP } },
+				set.equipped, {}, nil, nil, not set.equipped and L.ACT_WEAR or nil, function() ns.WearSet(set.id) end)
 			Decorate(row)
 			-- Two lines: its name, then what it is now.
 			row.name:ClearAllPoints()
 			row.name:SetPoint("LEFT", row.icon, "RIGHT", 10, 8)
 			row.name:SetPoint("RIGHT", row, "RIGHT", -inset, 8)
-			local text, role = StateLine(set, summary)
-			-- (when it goes on by itself, first)
-			local whenWords = ns.WhenWords(set.name)
 			if whenWords then text = Skin.Colorize(whenWords, "gold") .. "  ·  " .. text end
 			row.state:ClearAllPoints()
 			row.state:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4)
@@ -514,6 +516,7 @@ local function Draw()
 	pole:SetText(U.HasFishingPole() and L.WEAPONS_BACK or L.POLE_IN_HAND)
 	window.undo:SetShown(ns.CanUndo())
 	pole:Fit()
+	if window.Adapt then window.Adapt() end -- (the foot's buttons by their words)
 	window.where:SetText(ns.GameKeepsSets() and L.KEPT_BY_GAME or L.KEPT_BY_WANDERER)
 	if card and card:IsShown() and card.mode ~= "rename" then ns.FillCard() end
 end
@@ -537,14 +540,30 @@ local function OnKey(self, key)
 	end
 end
 
-local function Create()
-	window = Skin.CreateWindow("WandererOutfitsWindow", "MEDIUM")
-	Skin.Sounds(window, Skin.SOUNDS.open, Skin.SOUNDS.close)
-	Skin.Dress(window, { "CENTER", UIParent, "CENTER", 0, 40 }, "outfitsPos")
-	-- (a cog to its settings page)
-	local _, title, margin = Skin.Header(window, "Wanderer", L.TITLE, { settings = "ext:outfits" })
+-- Where the list begins, from the window's top (the game look: the heading in the game's bar, the list right under the
+-- cog and the help), and what the window holds under the list: its note, its foot.
+local function ListTop(margin)
+	return (Skin.GameWindows and Skin.GameWindows()) and 30 or margin + 30 + 12
+end
+local UNDER_LIST = 6 + 28 + 12 + 36
+
+-- Where the pieces go for a size: the list takes the height, as many rows as fit.
+local function PlaceAll(self, width, height)
+	if not list then return end
+	local margin = self.margin
+	-- (the foot's buttons, in lines of the width that is left of the undo glyph; a second line takes room from the list)
+	local room = width - margin * 2 - 26
+	local tall = Skin.Flow(foot, foot.pieces, 0, 0, room, 8, 6)
+	foot:SetSize(room, tall)
+	list:Resize(width - margin * 2, height - ListTop(margin) - margin - UNDER_LIST - math.max(0, tall - 28))
+end
+
+-- Its pieces, made once (Skin.Window has made the frame, the heading, the cog and the "?").
+local function Build(frame)
+	window = frame
+	local title, margin = frame.title, frame.margin
 	list = Skin.Table(window, {
-		width = WIDTH - margin * 2, rows = ROWS, rowHeight = ROW_HEIGHT, action = 70, nameTitle = L.COL_OUTFIT, columns = {},
+		width = WIDTH - margin * 2, rows = ROWS, most = 14, rowHeight = ROW_HEIGHT, action = 70, nameTitle = L.COL_OUTFIT, columns = {},
 		padRight = true, padRightWord = L.PAD_CARD, -- (its right click: the outfit's card)
 		onClick = function(entry, mouse)
 			if mouse == "RightButton" then
@@ -558,9 +577,7 @@ local function Create()
 		onDraw = Draw,
 	})
 	-- (the game look: the heading in the game's bar, the list right under the cog and the help)
-	local game = Skin.GameWindows and Skin.GameWindows()
-	local top = game and 30 or margin + 30 + 12
-	if game then list:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -top)
+	if Skin.GameWindows and Skin.GameWindows() then list:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -ListTop(margin))
 	else list:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -12) end
 	list.empty:SetText(L.EMPTY)
 	window.where = Skin.Text(window, "GameTooltipTextSmall", "muted")
@@ -569,26 +586,23 @@ local function Create()
 	window.where:SetJustifyH("LEFT")
 	window.where:SetHeight(28)
 	window.where:SetJustifyV("TOP")
-	local save = Skin.Button(window, L.SAVE, function() ns.AskSaveName() end, "main")
-	save:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", margin, margin)
+	-- (the foot: its buttons side by side, on a second line when the window is narrow)
+	foot = CreateFrame("Frame", nil, window)
+	foot:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", margin, margin)
+	foot:SetSize(1, 28)
+	local save = Skin.Button(foot, L.SAVE, function() ns.AskSaveName() end, "main")
 	Skin.Tooltip(save, L.SAVE_DESC)
 	-- (a secondary action: a quiet button; the help in the heading, the foot left to the two buttons)
 	-- (an outfit for a moment: the way most outfits are worth making)
-	local moment = Skin.SmallButton(window, L.FOR_MOMENT, function(self) ns.MomentMenu(self) end, L.FOR_MOMENT_DESC)
-	moment:SetPoint("LEFT", save, "RIGHT", 8, 0)
-	pole = Skin.SmallButton(window, L.POLE_IN_HAND, function() ns.TogglePole() end, L.POLE_DESC)
-	pole:SetPoint("LEFT", moment, "RIGHT", 6, 0)
+	local moment = Skin.SmallButton(foot, L.FOR_MOMENT, function(self) ns.MomentMenu(self) end, L.FOR_MOMENT_DESC)
+	pole = Skin.SmallButton(foot, L.POLE_IN_HAND, function() ns.TogglePole() end, L.POLE_DESC)
+	foot.pieces = { save, moment, pole }
 	-- (the last change undone, at the far right: shown only when there is one)
 	window.undo = Skin.GlyphButton(window, "undo", 18, L.UNDO_DESC, function() ns.Undo() end)
 	window.undo:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -margin, margin + 4)
-	local help = Skin.Help(window, L.HELP_TIP, "HEADING")
-	-- (with a controller: its own words, its buttons instead of the mouse's)
-	if help then help:HookScript("OnEnter", function(self) if U.UsingPad and U.UsingPad() then Skin.ShowTip(self, L.HELP_TIP_PAD, "ANCHOR_BOTTOM") end end) end
-	window:SetSize(WIDTH, top + margin + list:GetHeight() + 6 + 28 + 12 + 36)
 	window:SetScript("OnKeyDown", OnKey)
 	window:SetScript("OnEvent", function(_, event) Keys(event == "PLAYER_REGEN_ENABLED") end)
 	window:HookScript("OnShow", function(self)
-		self:SetScale(Skin.FitScale(self))
 		pcall(self.RegisterEvent, self, "PLAYER_REGEN_DISABLED")
 		pcall(self.RegisterEvent, self, "PLAYER_REGEN_ENABLED")
 		Keys(true)
@@ -600,7 +614,16 @@ local function Create()
 		Keys(false)
 		if card then card:Hide() end
 	end)
-	Skin.Get(window):Layout()
+end
+
+local function Create()
+	local margin = Skin.Margin() + 8
+	local first = ListTop(margin) + margin + ROWS * ROW_HEIGHT + 18 + UNDER_LIST
+	-- (a window you stretch: more outfits shown; its least holds two rows and the foot's buttons)
+	Skin.Window({ name = "WandererOutfitsWindow", title = L.TITLE, settings = "ext:outfits", help = L.HELP_TIP, helpPad = L.HELP_TIP_PAD,
+		point = { "CENTER", UIParent, "CENTER", 0, 40 }, save = "outfitsPos", key = "outfits",
+		width = WIDTH, height = first, minWidth = MIN_WIDTH, minHeight = first - (ROWS - 2) * ROW_HEIGHT + 34 + 24, maxWidth = 900, maxHeight = first + 9 * ROW_HEIGHT,
+		Build = Build, Layout = PlaceAll })
 end
 
 function ns.Toggle()
@@ -679,7 +702,7 @@ function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 15: an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 28 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 31 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,

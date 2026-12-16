@@ -24,9 +24,13 @@ local Safe, Clean = U and U.Safe, U and U.Clean
 -- (a game function this client may lack: nil then)
 local function API(name) return rawget(_G, name) end
 
-local WIDTH, HEIGHT = 1120, 680
+local WIDTH, HEIGHT = 1120, 680 -- (at first; then as you leave it)
+local MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT = 940, 1700, 616, 1000
 local SIDE = 280 -- the pages beside
+local SIDE_LEAST, SIDE_MOST = 240, 380 -- (they widen a little with the window)
 local COLUMN = 236 -- a column of pieces
+local COLUMN_LEAST, COLUMN_MOST = 180, 260 -- (narrower as the window narrows: your character keeps its room; wider as it widens)
+local MODEL_LEAST = 264 -- (the room your character is given before the columns grow)
 local SQUARE, SLOT_ROW, SLOT_GAP = 42, 50, 4
 local TOP = 112 -- (under the heading and the tabs)
 local GAME_TOP, GAME_RULE = 54, 7 -- (the game look: the heading in the game's bar, a line of its actions, the rule, the tabs)
@@ -528,20 +532,26 @@ local function SlotClick(self, mouse)
 	Take(self.slot)
 end
 
+-- A row of a piece's size: its words take what the square leaves of it.
+function ns.SizeSlot(row, width, height)
+	row:SetSize(width, height)
+	row.textWidth = width - SQUARE - 12
+	row.name:SetWidth(row.textWidth)
+	row.line:SetWidth(row.textWidth)
+end
+
 -- A row of a piece: its square, its name, a line under it, on a dark band fading toward your character; on the
 -- right column the square is on the right and everything mirrored.
 local function MakeSlot(parent, slot, side, width)
 	local row = CreateFrame("Button", nil, parent)
-	row:SetSize(width, SLOT_ROW)
 	row.slot, row.side = slot, side
 	row.icon = Skin.Icon(row, SQUARE)
 	row.name = Skin.Text(row, "GameTooltipText", "text")
 	row.line = Skin.Text(row, "GameTooltipTextSmall", "soft")
-	row.textWidth = width - SQUARE - 12
 	for _, text in ipairs({ row.name, row.line }) do
 		if text.SetWordWrap then text:SetWordWrap(false) end
-		text:SetWidth(row.textWidth)
 	end
+	ns.SizeSlot(row, width, SLOT_ROW)
 	row.band = row:CreateTexture(nil, "BACKGROUND")
 	row.band:SetHeight(SQUARE + 4)
 	Skin.FadingRule(row.band, BAND, side == "right", BLACK)
@@ -1114,19 +1124,92 @@ local function MakePage(key, spec)
 	return page
 end
 
-function ns.CreateSheet()
-	if window then return window end
-	window = Skin.CreateWindow("WandererOutfitsSheet", "MEDIUM")
-	Skin.Sounds(window, Skin.SOUNDS.open, Skin.SOUNDS.close)
+-- Where every piece goes for a size (Skin.Window calls it as the sheet is made, at each change, as it opens): the pages beside
+-- and the columns of pieces take a little more as the window widens, your character the rest; the rows of pieces spread over
+-- the height; the pages' lists hold as many lines as fit. Nothing here is a secure frame (the bookmarks and the crosses are
+-- laid over, anchored to these: they follow by themselves, in a fight too).
+local function PlaceSheet(self, width, height)
+	if not self.stage then return end
+	local margin = self.margin
+	local top = self.top
+	local side = Skin.Within(math.floor(SIDE + (width - WIDTH) * 0.15 + 0.5), SIDE_LEAST, SIDE_MOST)
+	local area = width - margin * 2 - side - 24
+	local column = Skin.Within(math.floor((area - MODEL_LEAST - 24) / 2), COLUMN_LEAST, COLUMN_MOST)
+	-- (the rows of pieces and the weapons' row share the height, down to the bottom margin: none closer than they touch)
+	local avail = height - (margin + top) - margin - 16
+	local pitch = math.floor((avail - 2 * SLOT_ROW) / 7)
+	if pitch < SLOT_ROW + SLOT_GAP then pitch = math.floor((avail + SLOT_GAP * 2) / 9) end
+	pitch = math.max(46, pitch)
+	local rowHeight = Skin.Within(pitch - SLOT_GAP, 42, SLOT_ROW)
+	local stage = self.stage
+	stage:SetSize(area, 7 * pitch + rowHeight)
+	for index, row in ipairs(self.columns.left) do
+		ns.SizeSlot(row, column, rowHeight)
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, -(index - 1) * pitch)
+	end
+	for index, row in ipairs(self.columns.right) do
+		ns.SizeSlot(row, column, rowHeight)
+		row:ClearAllPoints()
+		row:SetPoint("TOPRIGHT", stage, "TOPRIGHT", 0, -(index - 1) * pitch)
+	end
+	-- Your weapons under the pieces, side by side in the middle.
+	local hands = self.columns.hands
+	local handWidth = math.min(column, math.floor((area - (#hands - 1) * HANDS_GAP) / #hands))
+	local handsWidth = #hands * handWidth + (#hands - 1) * HANDS_GAP
+	for index, row in ipairs(hands) do
+		ns.SizeSlot(row, handWidth, rowHeight)
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", math.floor((area - handsWidth) / 2) + (index - 1) * (handWidth + HANDS_GAP), -16)
+	end
+	-- (a piece's band by its words' new room)
+	for _, row in ipairs(slots) do
+		if row.band:IsShown() then FitBand(row) end
+	end
+	-- Your character between the columns, and the ground behind them.
+	self.model:ClearAllPoints()
+	self.model:SetPoint("TOPLEFT", stage, "TOPLEFT", column + 12, 0)
+	self.model:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -(column + 12), 0)
+	local ground = self.ground
+	local function Ground(texture, x, wide)
+		texture:ClearAllPoints()
+		texture:SetPoint("TOPLEFT", self, "TOPLEFT", x, -(margin + self.ruleTop + 1))
+		texture:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", x, 1)
+		texture:SetWidth(wide)
+	end
+	Ground(ground.left, 1, margin + column + 12 - 1)
+	Ground(ground.right, margin + area - column - 12, column + 24)
+	local middle, half = margin + math.floor(area / 2), math.floor((area - column * 2) / 2) + 60
+	Ground(ground.glowLeft, middle - half, half)
+	Ground(ground.glowRight, middle, half)
+	ground.floor:ClearAllPoints()
+	ground.floor:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", column - 40, -8)
+	ground.floor:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -(column - 40), -8)
+	-- The pages beside, their tabs, their lists.
+	self.side:SetWidth(side)
+	self.down:ClearAllPoints()
+	self.down:SetPoint("TOPRIGHT", self.side, "TOPLEFT", -12, 26)
+	self.down:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(margin + side + 12), margin)
+	self.said:ClearAllPoints()
+	self.said:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(margin + side + 24), margin + 4)
+	self.tabs.fit = side
+	self.tabs:Layout()
+	local room = height - (margin + top) - margin
+	pages.stats.list:Resize(side, room - 18)
+	pages.outfits.list:Resize(side, room - 30)
+	pages.titles.list:Resize(side, room)
+end
+
+-- Its pieces, made once: Skin.Window has made the frame, the heading (your name, your guild), the cog and the "?".
+local function BuildSheet(frame)
+	window = frame
 	-- (opened silently by the character key, yet by the player: the controller comes to it, Wanderer's Pad.lua)
 	window.padTakes = true
-	Skin.Dress(window, { "CENTER", UIParent, "CENTER", 0, 30 }, "outfitsSheetPos")
 	-- (the game look: the heading in the game's bar, so all under it comes up, and the window as much shorter)
 	local game = Skin.GameWindows()
 	local top, ruleTop = game and GAME_TOP or TOP, game and GAME_RULE or 66
-	window:SetSize(WIDTH, HEIGHT - (TOP - top))
-	local kicker, title, margin = Skin.Header(window, "Wanderer", "", { settings = "ext:outfits" }, "GameFontNormalHuge")
-	window.kicker, window.title, window.margin = kicker, title, margin
+	window.top, window.ruleTop = top, ruleTop
+	local margin, title = window.margin, window.title
 	window.who = Skin.Text(window, "GameTooltipText", "soft")
 	-- (the game look: the title's place, level with the cog and the help)
 	if game then window.who:SetPoint("LEFT", window, "TOPLEFT", margin, -14)
@@ -1154,9 +1237,8 @@ function ns.CreateSheet()
 	end)
 	level:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	window.itemLevel = level
-	-- The help, and the game's own sheet a click away (for this character from now on).
-	local help = Skin.Help(window, L.SHEET_HELP, "HEADING")
-	if help then help:HookScript("OnEnter", function(self) if U.UsingPad and U.UsingPad() then Skin.ShowTip(self, L.SHEET_HELP_PAD, "ANCHOR_BOTTOM") end end) end
+	-- The game's own sheet a click away (for this character from now on); the help is the heading's.
+	local help = window.help
 	window.game = Skin.SmallButton(window, Skin.GlyphText("move", "label") .. " " .. L.GAME_WINDOW, function() ns.SheetUseGame() end,
 		L.SHEET_GAME_DESC, 20)
 	window.game:SetPoint("RIGHT", help or window.cog or window.closeButton, "LEFT", -8, 0)
@@ -1176,54 +1258,45 @@ function ns.CreateSheet()
 	rule:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -(margin + ruleTop))
 	rule:SetPoint("TOPRIGHT", window, "TOPRIGHT", -margin, -(margin + ruleTop))
 	-- The pieces and your character.
-	local area = WIDTH - margin * 2 - SIDE - 24
+	-- (their places are PlaceSheet's: the rows of pieces, the ground, the weapons, the pages)
 	local stage = CreateFrame("Frame", nil, window)
 	stage:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -(margin + top))
-	stage:SetSize(area, 8 * SLOT_ROW + 7 * SLOT_GAP)
 	window.stage = stage
-	for index, slot in ipairs(LEFT_SLOTS) do
-		MakeSlot(stage, slot, "left", COLUMN):SetPoint("TOPLEFT", stage, "TOPLEFT", 0, -(index - 1) * (SLOT_ROW + SLOT_GAP))
+	window.columns = { left = {}, right = {}, hands = {} }
+	for _, slot in ipairs(LEFT_SLOTS) do
+		table.insert(window.columns.left, MakeSlot(stage, slot, "left", COLUMN))
 	end
-	for index, slot in ipairs(RIGHT_SLOTS) do
-		MakeSlot(stage, slot, "right", COLUMN):SetPoint("TOPRIGHT", stage, "TOPRIGHT", 0, -(index - 1) * (SLOT_ROW + SLOT_GAP))
+	for _, slot in ipairs(RIGHT_SLOTS) do
+		table.insert(window.columns.right, MakeSlot(stage, slot, "right", COLUMN))
 	end
 	-- The stage's ground, inside this window only: its two sides darker behind your pieces, fading toward the
 	-- middle, a soft floor under your character's feet and a faint warm light behind it. No frame, no box: your
 	-- character stands in the window's own dark.
 	-- (from the rule under the heading to the window's foot: no edge of their own to be seen; x: from the window's
 	-- left)
-	local function Ground(sub, x, width)
-		local texture = window:CreateTexture(nil, "BACKGROUND", nil, sub)
-		texture:SetPoint("TOPLEFT", window, "TOPLEFT", x, -(margin + ruleTop + 1))
-		texture:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", x, 1)
-		texture:SetWidth(width)
-		return texture
+	local function Ground(sub)
+		return window:CreateTexture(nil, "BACKGROUND", nil, sub)
 	end
 	-- (the game wipes whatever is drawn under a model: nothing reaches under your character, the two sides fade
 	-- out right at its edges, else its frame shows as a lighter box)
-	local left = Ground(1, 1, margin + COLUMN + 12 - 1)
+	local left = Ground(1)
 	Skin.FadingRule(left, SIDES, false, BLACK)
-	local right = Ground(1, margin + area - COLUMN - 12, COLUMN + 24)
+	local right = Ground(1)
 	Skin.FadingRule(right, SIDES, true, BLACK)
-	local middle, half = margin + math.floor(area / 2), math.floor((area - COLUMN * 2) / 2) + 60
-	local glowLeft = Ground(2, middle - half, half)
+	local glowLeft = Ground(2)
 	Skin.FadingRule(glowLeft, LIGHT, true, Skin.COLORS.kicker)
-	local glowRight = Ground(2, middle, half)
+	local glowRight = Ground(2)
 	Skin.FadingRule(glowRight, LIGHT, false, Skin.COLORS.kicker)
 	-- (the warm light and the floor stood under your character, where the game wipes them: put away)
 	glowLeft:Hide()
 	glowRight:Hide()
 	local floor = window:CreateTexture(nil, "BACKGROUND", nil, 3)
-	floor:SetPoint("BOTTOMLEFT", stage, "BOTTOMLEFT", COLUMN - 40, -8)
-	floor:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -(COLUMN - 40), -8)
 	floor:SetHeight(110)
 	floor:SetColorTexture(1, 1, 1, 1)
 	floor:SetGradient("VERTICAL", CreateColor(0, 0, 0, FLOOR), CreateColor(0, 0, 0, 0))
 	floor:Hide()
 	window.ground = { left = left, right = right, glowLeft = glowLeft, glowRight = glowRight, floor = floor }
 	window.model = MakeModel(stage)
-	window.model:SetPoint("TOPLEFT", stage, "TOPLEFT", COLUMN + 12, 0)
-	window.model:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -(COLUMN + 12), 0)
 	-- (another window in front over this one: your character put away meanwhile, never drawn over it)
 	local share = rawget(Skin, "ShareModel")
 	if share then share(window.model, window) end
@@ -1232,11 +1305,8 @@ function ns.CreateSheet()
 	for _, slot in ipairs(HAND_SLOTS) do hands[#hands + 1] = slot end
 	local ammo = API("GetInventorySlotInfo") and Clean(Safe(API("GetInventorySlotInfo"), "AMMOSLOT"))
 	if ammo then hands[#hands + 1] = ammo end
-	local handWidth = math.min(COLUMN, math.floor((area - (#hands - 1) * HANDS_GAP) / #hands))
-	local handsWidth = #hands * handWidth + (#hands - 1) * HANDS_GAP
-	for index, slot in ipairs(hands) do
-		MakeSlot(window, slot, "left", handWidth):SetPoint("TOPLEFT", stage, "BOTTOMLEFT",
-			math.floor((area - handsWidth) / 2) + (index - 1) * (handWidth + HANDS_GAP), -16)
+	for _, slot in ipairs(hands) do
+		table.insert(window.columns.hands, MakeSlot(window, slot, "left", COLUMN))
 	end
 	-- The pages beside, under their tabs, past a thin rule.
 	local side = CreateFrame("Frame", nil, window)
@@ -1244,31 +1314,27 @@ function ns.CreateSheet()
 	side:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -margin, margin)
 	side:SetWidth(SIDE)
 	window.side = side
-	local down = Skin.Rule(window, true, 0.14)
-	down:SetPoint("TOPRIGHT", side, "TOPLEFT", -12, 26)
-	down:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -(margin + SIDE + 12), margin)
+	window.down = Skin.Rule(window, true, 0.14)
 	local tabRule = Skin.Rule(window, false, 0.16)
 	if game then Skin.GameAtlas(tabRule, "Options_HorizontalDivider") end
 	tabRule:SetPoint("BOTTOMLEFT", side, "TOPLEFT", 0, 8)
 	tabRule:SetPoint("BOTTOMRIGHT", side, "TOPRIGHT", 0, 8)
 	window.tabs = Skin.Tabs(window, { { "stats", L.TAB_STATS }, { "outfits", L.TITLE }, { "titles", L.TAB_TITLES } }, ShowPage)
-	window.tabs.fit = SIDE
 	window.tabs:SetPoint("BOTTOMLEFT", tabRule, "TOPLEFT", 0, 0)
-	local height = HEIGHT - margin * 2 - TOP -- (the same in both looks: the window as much shorter as its top)
-	local statsPage = MakePage("stats", { width = SIDE, rows = 30, rowHeight = 22, titles = false, icon = false,
+	-- (their lists: as many lines as the height holds, set by PlaceSheet)
+	local statsPage = MakePage("stats", { width = SIDE, rows = 30, most = 60, rowHeight = 22, titles = false, icon = false,
 		columns = { { key = "value", width = 96, justify = "RIGHT" } }, onClick = function() end, onDraw = DrawStats })
-	statsPage.list:Fit(height - 18)
 	statsPage.note = Skin.Text(statsPage, "GameTooltipTextSmall", "muted")
 	statsPage.note:SetPoint("TOPLEFT", statsPage.list, "BOTTOMLEFT", 6, -4)
 	statsPage.note:SetText(L.STATS_AFTER_FIGHT)
 	statsPage.note:Hide()
-	for _, row in ipairs(statsPage.list.rows) do
+	statsPage.list:EachRow(function(row)
 		row:HookScript("OnEnter", StatTip)
 		-- (a characteristic is read, never clicked: no sound, nothing done)
 		row:RegisterForClicks()
 		row.padTip = true
-	end
-	local outfitsPage = MakePage("outfits", { width = SIDE, rows = 12, rowHeight = 40, titles = false, columns = {}, action = 62,
+	end)
+	local outfitsPage = MakePage("outfits", { width = SIDE, rows = 12, most = 30, rowHeight = 40, titles = false, columns = {}, action = 62,
 		padRight = true, padRightWord = L.PAD_CARD,
 		onClick = function(entry, mouse)
 			if mouse == "RightButton" then
@@ -1280,29 +1346,38 @@ function ns.CreateSheet()
 			ns.WearSet(entry.id)
 		end,
 		onDraw = DrawOutfits })
-	outfitsPage.list:Fit(height - 30)
 	outfitsPage.list.empty:SetText(L.SHEET_NO_OUTFIT)
 	local save = Skin.SmallButton(outfitsPage, L.SAVE, function() ns.AskSaveName(function(entry) ShowOutfitHere(entry.name) end) end, L.SAVE_DESC)
 	save:SetPoint("BOTTOMLEFT", outfitsPage, "BOTTOMLEFT", 0, 0)
 	local all = Skin.SmallButton(outfitsPage, L.TITLE .. " " .. Skin.GlyphText("chevron", "label"), function() ns.Open() end, L.OPEN_DESC)
 	all:SetPoint("BOTTOMRIGHT", outfitsPage, "BOTTOMRIGHT", 0, 0)
-	local titlesPage = MakePage("titles", { width = SIDE, rows = 20, rowHeight = 26, titles = false, icon = false, columns = {},
+	MakePage("titles", { width = SIDE, rows = 20, most = 40, rowHeight = 26, titles = false, icon = false, columns = {},
 		onClick = function(entry)
 			Safe(API("SetCurrentTitle"), entry.id)
 			C_Timer.After(0.2, DrawTitles)
 		end,
 		onDraw = DrawTitles })
-	titlesPage.list:Fit(height)
 	-- What was said (the pages of the game: bookmarks on the sheet's edge, Side.lua).
 	window.said = Skin.Text(window, "GameTooltipTextSmall", "muted")
-	window.said:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -(margin + SIDE + 24), margin + 4)
 	window.said:SetJustifyH("RIGHT")
+end
+
+function ns.CreateSheet()
+	if window then return window end
+	local game = Skin.GameWindows()
+	local first = HEIGHT - (TOP - (game and GAME_TOP or TOP))
+	-- (never taller than the screen: its foot always in reach)
+	local most = math.max(first, math.min(MAX_HEIGHT, (UIParent:GetHeight() or MAX_HEIGHT) - 48))
+	-- (the game look: the heading in the game's bar, so all under it comes up, and the window as much shorter)
+	Skin.Window({ name = "WandererOutfitsSheet", title = "", titleFont = "GameFontNormalHuge", settings = "ext:outfits", help = L.SHEET_HELP, helpPad = L.SHEET_HELP_PAD,
+		point = { "CENTER", UIParent, "CENTER", 0, 30 }, save = "outfitsSheetPos", key = "outfitsSheet",
+		width = WIDTH, height = first, minWidth = MIN_WIDTH, minHeight = first - (HEIGHT - MIN_HEIGHT), maxWidth = MAX_WIDTH, maxHeight = most,
+		Build = BuildSheet, Layout = PlaceSheet })
 	window.events = CreateFrame("Frame", nil, window)
 	window.events:SetScript("OnEvent", OnEvent)
 	drawSoon = U.Debounce(0.1, Draw)
 	window:HookScript("OnShow", function(self)
 		Log("show")
-		self:SetScale(Skin.FitScale(self))
 		Listen(true)
 		self.model:Look()
 		-- (your character comes a little after the window, slowly: the time for its model to be dressed)
@@ -1332,7 +1407,6 @@ function ns.CreateSheet()
 	end
 	-- (its bookmarks and drawer: Side.lua)
 	if ns.SideAttach then ns.SideAttach(window) end
-	Skin.Get(window):Layout()
 	return window
 end
 ns.Sheet = function() return window end -- (tests)

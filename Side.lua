@@ -21,7 +21,7 @@ local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 local D = ns.SideData
 
-local WIDTH = 440 -- the drawer, stuck to the sheet's edge
+local WIDTH, MIN_WIDTH, MAX_WIDTH = 440, 340, 640 -- the drawer, stuck to the sheet's edge: its width is yours (this character's)
 local TAB_W, TAB_H = 44, 42 -- a bookmark on its outer edge
 local SLIDE = 0.17 -- seconds to come out or go in
 local ROW = 44 -- a line of the list
@@ -43,7 +43,7 @@ local On, PanelOff, retired, clip
 local CLIP_TOP, CLIP_BOTTOM, CLIP_OUT = 40, 24, 24
 local told, broken = false, nil
 -- The pieces of the kit the pane is made of.
-local PIECES = { "CreateWindow", "Header", "Tabs", "Table", "Beside", "CreateInput", "SmallButton", "ProgressLine", "PadWindow", "Rule", "Caps" }
+local PIECES = { "Window", "CreateWindow", "Header", "Tabs", "Table", "Beside", "CreateInput", "SmallButton", "ProgressLine", "PadWindow", "Rule", "Caps" }
 local progress, going = 0, 0 -- how far out of the sheet's edge (0 to 1) and where it is going
 local slider = CreateFrame("Frame")
 local function Still()
@@ -65,7 +65,7 @@ local function PickSide()
 	local scale = owner:GetEffectiveScale() or 1
 	local left, right = (owner:GetLeft() or 0) * scale, (owner:GetRight() or 0) * scale
 	local screen = (UIParent:GetRight() or 0) * (UIParent:GetEffectiveScale() or 1)
-	local need = (WIDTH + TAB_W) * scale
+	local need = (ns.SideWidth() + TAB_W) * scale
 	return right + need > screen and left - need >= 0
 end
 
@@ -211,6 +211,13 @@ local function PageMem(part, key)
 	local all = Mem()[part]
 	all[key] = type(all[key]) == "table" and all[key] or {}
 	return all[key]
+end
+
+-- The drawer's width: the one you gave it with its corner (kept for this character), else its first.
+function ns.SideWidth()
+	if side then return side:GetWidth() end
+	local kept = ns.DB().side and ns.DB().side.size
+	return Skin and Skin.Within(tonumber(kept and kept[1]) or WIDTH, MIN_WIDTH, MAX_WIDTH) or WIDTH
 end
 
 -- Reading ----------------------------------------------------------------------------------------------------------
@@ -392,7 +399,7 @@ local function DrawBand()
 		end
 	end
 	local count = math.min(4, #list)
-	local width = (side.band:GetWidth() > 10 and side.band:GetWidth() or WIDTH - 40) / math.max(1, count)
+	local width = (side.band:GetWidth() > 10 and side.band:GetWidth() or ns.SideWidth() - 40) / math.max(1, count)
 	for index, slot in ipairs(side.figures) do
 		local fig = list[index]
 		slot:SetShown(fig ~= nil and index <= count)
@@ -447,13 +454,21 @@ local function Actions(entry)
 	return list
 end
 
+-- (the value at a line's top right, so what comes next may run under it to the line's end; the kit's table puts its columns
+-- back as its width changes: said again then)
+local function PlaceValue(row)
+	row.cells.value:ClearAllPoints()
+	row.cells.value:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -5)
+end
+
 -- The list's rows for the room the detail leaves them.
 local function FitList()
 	if fitting or not (side and owner) then return end
 	local margin = Skin.Margin() + 8
 	local used = margin + 26 + 8 + BAND + 6 + 22 + 6
 	fitting = true
-	side.list:Fit(math.max(ROW, (owner:GetHeight() or 0) - used - detailHeight - margin - 8))
+	side.list:Resize(side:GetWidth() - margin * 2, math.max(ROW, (owner:GetHeight() or 0) - used - detailHeight - margin - 8))
+	for _, row in ipairs(side.list.rows) do PlaceValue(row) end
 	fitting = false
 end
 
@@ -477,7 +492,7 @@ local function DrawDetail()
 	if entry.color then detail.title:SetTextColor(entry.color[1], entry.color[2], entry.color[3]) else detail.title:SetTextColor(Skin.COLORS.gold[1], Skin.COLORS.gold[2], Skin.COLORS.gold[3]) end
 	detail.value:SetText(entry.value or "")
 	-- (the title takes what the value and the star leave of the line)
-	local inner = detail:GetWidth() > 10 and detail:GetWidth() or (WIDTH - 40)
+	local inner = detail:GetWidth() > 10 and detail:GetWidth() or (ns.SideWidth() - 40)
 	local valueWidth = U.Measure(detail.value, "GetStringWidth", 60)
 	detail.title:SetWidth(math.max(60, inner - 24 - 8 - valueWidth - 8))
 	local pinned = Pins()[entry.id] == true
@@ -530,13 +545,16 @@ local function DrawDetail()
 		x = x + button:GetWidth() + 6
 	end
 	local rows = #actions > 0 and (row + 1) or 0
-	detailHeight = DETAIL_BASE + (others and 16 or 0) + rows * ACTION_ROW
+	-- (a line of actions as tall as its buttons: larger words make them taller)
+	local lineHeight = ACTION_ROW
+	for index = 1, #actions do lineHeight = math.max(lineHeight, (detail.buttons[index]:GetHeight() or 0) + 6) end
+	detailHeight = DETAIL_BASE + (others and 16 or 0) + rows * lineHeight
 	detail:SetHeight(detailHeight)
 	for index, action in ipairs(actions) do
 		local button = detail.buttons[index]
 		button:ClearAllPoints()
 		-- (the first line at the top of the block, the last at the bottom)
-		button:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", places[index].x, (rows - 1 - places[index].row) * ACTION_ROW + 2)
+		button:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", places[index].x, (rows - 1 - places[index].row) * lineHeight + 2)
 		button:Show()
 		-- (the game's page: a secure button over it clicks the game's tab; never made, moved or shown in a fight)
 		if not InCombatLockdown() then
@@ -552,8 +570,8 @@ local function DrawDetail()
 		end
 	end
 	detail.others:ClearAllPoints()
-	detail.others:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, rows * ACTION_ROW + 4)
-	detail.others:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", 0, rows * ACTION_ROW + 4)
+	detail.others:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, rows * lineHeight + 4)
+	detail.others:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", 0, rows * lineHeight + 4)
 	FitList()
 end
 
@@ -661,23 +679,13 @@ end
 
 -- The pane --------------------------------------------------------------------------------------------------------------
 
-local function Create()
-	-- The drawer slides INSIDE a zone that clips what it draws, stuck to the sheet's outer edge and reaching outward: whatever
-	-- the levels of its frames, nothing of it is ever drawn over the sheet (the zone never covers the sheet).
-	clip = CreateFrame("Frame", nil, owner)
-	clip:SetClipsChildren(true)
-	clip.clipsChildren = true
-	side = Skin.CreateWindow(retired > 0 and (NAME .. retired) or NAME, "MEDIUM", clip)
+-- Its pieces, made once: the maker has made the frame (the game's in the game look, Wanderer's otherwise, the look read now) and
+-- the small cross; no heading of its own: the page's name is the drawer's first line, in the game's bar in its look.
+local function Build(frame)
+	side = frame
 	side.padTakes = true
-	local margin = Skin.Margin() + 8
-	side:SetWidth(WIDTH)
-	side:EnableMouse(true)
-	-- (made as the sheet is: the game's frame in the game look, Wanderer's window otherwise, the look read now)
+	local margin = frame.margin
 	side.game = Skin.GameWindows() and true or false
-	if side.game and Skin.GameFrame then Skin.GameFrame(side) end
-	Skin.Sounds(side, Skin.SOUNDS.open, Skin.SOUNDS.close)
-	-- (a small cross; no window of its own: the page's name is the drawer's first line, in the game's bar in its look)
-	Skin.CloseButton(side, function() ns.SideClose() end)
 	local title = Skin.Text(side, "GameFontNormalLarge", "gold")
 	side.title = title
 	if side.gameArt then title:SetAlpha(0) end
@@ -725,7 +733,7 @@ local function Create()
 	side.search:SetPoint("TOPRIGHT", side.band, "BOTTOMRIGHT", 0, -6)
 
 	-- The list: a kit table (its rows made here: more than the pane holds, Fit takes those that fit).
-	side.list = Skin.Table(side, { width = inner, rows = 16, rowHeight = ROW, titles = false, nameTitle = "",
+	side.list = Skin.Table(side, { width = inner, rows = 16, most = 40, rowHeight = ROW, titles = false, nameTitle = "",
 		columns = { { key = "value", width = VALUE, justify = "RIGHT" } }, padRight = true, padRightWord = "PIN",
 		onClick = function(entry, mouse)
 			if mouse == "RightButton" then return TogglePin(entry) end
@@ -733,10 +741,8 @@ local function Create()
 		end,
 		onDraw = function() ns.SideDraw() end })
 	side.list:SetPoint("TOPLEFT", side.search, "BOTTOMLEFT", 0, -6)
-	for _, row in ipairs(side.list.rows) do
-		-- (the value at the top right, so what comes next may run under it to the row's end)
-		row.cells.value:ClearAllPoints()
-		row.cells.value:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -5)
+	side.list:EachRow(function(row)
+		PlaceValue(row)
 		row.next = Skin.Text(row, "GameTooltipTextSmall", "muted")
 		row.next:SetWordWrap(false)
 		row.next:SetPoint("TOPLEFT", row, "TOPLEFT", ROW + 6, -22)
@@ -778,7 +784,7 @@ local function Create()
 			end
 			Skin.ShowTip(self, lines, TipAnchor(self))
 		end)
-	end
+	end)
 
 	-- The detail.
 	local detail = CreateFrame("Frame", nil, side)
@@ -849,15 +855,6 @@ local function Create()
 		if D.pages[page].slow then slowSoon() else soon() end
 	end)
 
-	-- The controller: B closes this pane only and gives the focus back to its bookmark; the keys of its own are ours (LB/RB
-	-- pages, LT/RT groups), A chooses a line, Y pins it (the table's right button, said), every figure with a tip of its own.
-	Skin.PadWindow(side, { side = true, takes = true, close = function()
-		local key = page
-		ns.SideClose()
-		ns.SideFocusTab(key)
-	end, actions = {
-		PADLSHOULDER = "CLICK WandererOutfitsSidePreviousPage:LeftButton", PADRSHOULDER = "CLICK WandererOutfitsSideNextPage:LeftButton",
-		PADLTRIGGER = "CLICK WandererOutfitsSidePreviousGroup:LeftButton", PADRTRIGGER = "CLICK WandererOutfitsSideNextGroup:LeftButton" } })
 	-- (the search, the figures: read by the pointer, never where the controller starts)
 	side.search.padHeading = true
 
@@ -877,6 +874,52 @@ local function Create()
 		end
 	end)
 	if UISpecialFrames then table.insert(UISpecialFrames, side:GetName()) end
+end
+
+
+-- Its pieces laid for a width: the band, the list, the detail follow it (drawn again when it changed).
+local function Lay(self, width)
+	if not self.band then return end
+	self.band:SetWidth(width - self.margin * 2)
+	FitList()
+	if self.laidWidth ~= width then
+		self.laidWidth = width
+		ns.SideDraw()
+	end
+end
+
+-- The drawer: a sheet beside the character sheet, inside a zone that clips what it draws, stuck to the sheet's outer edge and
+-- reaching outward: whatever the levels of its frames, nothing of it is ever drawn over the sheet (the zone never covers the
+-- sheet). Its own ways: Place (the side with room, the zone), Open (slides out), Close (slides back), Resized.
+local function Create()
+	clip = CreateFrame("Frame", nil, owner)
+	clip:SetClipsChildren(true)
+	clip.clipsChildren = true
+	Skin.Window({ name = retired > 0 and (NAME .. retired) or NAME, kind = "sheet", parent = clip, key = "outfitsSide", still = "height",
+		width = WIDTH, height = 600, minWidth = MIN_WIDTH, maxWidth = MAX_WIDTH,
+		-- (its width is this character's, kept with what the pane remembers)
+		size = { get = function() return Mem().size end, set = function(width, height) Mem().size = { width, height } end },
+		onClose = function() ns.SideClose() end,
+		-- (the controller: B closes this pane only and gives the focus back to its bookmark; the keys of its own are ours (LB/RB
+		-- pages, LT/RT groups), A chooses a line, Y pins it (the table's right button, said), every figure with a tip of its own)
+		pad = { takes = true, close = function()
+			local key = page
+			ns.SideClose()
+			ns.SideFocusTab(key)
+		end, actions = {
+			PADLSHOULDER = "CLICK WandererOutfitsSidePreviousPage:LeftButton", PADRSHOULDER = "CLICK WandererOutfitsSideNextPage:LeftButton",
+			PADLTRIGGER = "CLICK WandererOutfitsSidePreviousGroup:LeftButton", PADRTRIGGER = "CLICK WandererOutfitsSideNextGroup:LeftButton" } },
+		-- (no heading; it slides in its zone, never held to the screen's edge)
+		head = false, clamp = false,
+		Build = Build, Layout = Lay, Refresh = function() ns.SideDraw() end,
+		Place = function(self, window) ns.SidePlace(self, window) end,
+		Open = function(self, instant) ns.SideCome(self, instant) end,
+		Close = function(self, instant) ns.SideShut(self, instant) end,
+		-- (its corner let go: where it stands again, its width kept)
+		Resized = function()
+			ns.SideAnchor()
+			ns.SidePlaceTabs()
+		end })
 	return side
 end
 
@@ -893,12 +936,14 @@ local function PlaceClip()
 		clip:SetPoint("TOPLEFT", owner, "TOPRIGHT", 0, CLIP_TOP)
 		clip:SetPoint("BOTTOMLEFT", owner, "BOTTOMRIGHT", 0, -CLIP_BOTTOM)
 	end
-	clip:SetWidth(WIDTH + CLIP_OUT)
+	-- (as wide as the drawer can be dragged: it is never cut by its zone as it grows)
+	clip:SetWidth(MAX_WIDTH + CLIP_OUT)
 end
 
 -- In its zone: wholly out of it, on the sheet's side, when the slide begins; as far out as the slide has gone.
 local function Anchor()
-	local hidden = (1 - progress) * WIDTH
+	local width = side:GetWidth()
+	local hidden = (1 - progress) * width
 	side:ClearAllPoints()
 	if side.onLeft then
 		side:SetPoint("TOPRIGHT", clip, "TOPRIGHT", hidden, -CLIP_TOP)
@@ -907,7 +952,14 @@ local function Anchor()
 		side:SetPoint("TOPLEFT", clip, "TOPLEFT", -hidden, -CLIP_TOP)
 		side:SetPoint("BOTTOMLEFT", clip, "BOTTOMLEFT", -hidden, CLIP_BOTTOM)
 	end
-	side:SetWidth(WIDTH)
+	side:SetWidth(width)
+end
+-- (its corner let go: the zone and the drawer stand again as they should)
+function ns.SideAnchor()
+	if not (side and owner) then return end
+	PlaceClip()
+	Anchor()
+	FitList()
 end
 
 local function Drive(_, elapsed)
@@ -932,11 +984,23 @@ end
 local function Place()
 	local height = owner:GetHeight() or 0
 	-- (the room the drawer and its bookmarks need, on the side the screen leaves: Skin.Beside says which)
-	side.onLeft = Skin.Beside(side, owner, WIDTH + TAB_W, 0, height)
+	side.onLeft = Skin.Beside(side, owner, side:GetWidth() + TAB_W, 0, height)
+	-- (the sheet's word for it, and the corner it is dragged by: its outer edge)
+	side.side = side.onLeft and "left" or "right"
+	if side.grip then side.grip:Corner(side:Corner()) end
 	FitList()
 	ns.SidePlaceTabs()
 end
 
+-- Put beside its sheet: the side with room, its zone.
+function ns.SidePlace(_, window)
+	owner = window or owner
+	if not (side and owner) then return end
+	Place()
+	PlaceClip()
+end
+
+-- Slides out of the sheet's edge (at once when asked, or when nothing moves).
 local function Come(instant)
 	local fresh = not side:IsShown()
 	Place()
@@ -953,6 +1017,7 @@ local function Come(instant)
 	if fresh then side:Show() end
 	ns.SidePlaceTabs()
 end
+function ns.SideCome(_, instant) Come(instant) end
 
 -- API --------------------------------------------------------------------------------------------------------------------
 
@@ -1024,8 +1089,7 @@ function ns.Side() return side end
 function ns.SideClip() return clip end
 
 -- Closed: slid back behind the sheet's edge (at once when asked, or when nothing moves: Instant).
-function ns.SideClose(instant)
-	if not (side and side:IsShown()) then return end
+function ns.SideShut(_, instant)
 	if tabs then tabs:Select(nil) end
 	if Instant(instant) or not (owner and owner:IsShown()) then
 		Still()
@@ -1035,6 +1099,10 @@ function ns.SideClose(instant)
 		going = -1
 		slider:SetScript("OnUpdate", Drive)
 	end
+end
+function ns.SideClose(instant)
+	if not (side and side:IsShown()) then return end
+	side:Close(instant)
 end
 
 -- Why the pane did not open, kept for the sheet's log (/wanderer fiche dump) and, once a session when the sheet is
@@ -1057,7 +1125,7 @@ local function Open(key, sheet, instant)
 	if clip:GetParent() ~= owner then clip:SetParent(owner) end
 	local fresh = not side:IsShown()
 	ShowPage(key)
-	Come(Instant(instant) or false)
+	side:Open(Instant(instant) or false)
 	-- (a controller: its focus goes into the list of the drawer, never left on a piece of the sheet that is gone)
 	if fresh and U.UsingPad and U.UsingPad() and Skin.PadChoose then
 		-- (a moment after the controller's own turn to the drawer, which comes with its showing)
