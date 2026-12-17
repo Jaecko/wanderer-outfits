@@ -1235,7 +1235,7 @@ local function BuildSheet(frame)
 			Skin.ShowTip(self, L.ITEM_LEVEL, "ANCHOR_BOTTOMLEFT")
 		end
 	end)
-	level:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	level:SetScript("OnLeave", function(self) Skin.HideTip(self) end)
 	window.itemLevel = level
 	-- The game's own sheet a click away (for this character from now on); the help is the heading's.
 	local help = window.help
