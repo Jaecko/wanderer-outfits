@@ -84,6 +84,11 @@ local function Away() return On() and not GameChosen() and DollShown() end
 -- (ours closed by its cross in a fight: the game's sheet, still open out of sight, cannot be closed by us then; ours is not
 -- shown again over it until the game's closes, by its key or at its next opening)
 local closedInFight = false
+-- (and the other way: ours shown alone, the game's shut. The key of the sheet pressed after that cross shuts the game's, out of
+-- sight: ours comes alone then, at once, so each press does what the player sees. Pressed again in the fight, the game's opens
+-- out of sight and ours goes back to the state above; out of one, the key is ours while it lasts: it closes ours)
+local lone = false
+local closedAt, loneAt -- (when the game's closed under the first state, or opened under the second: read by the key's hook)
 -- A line of the sheet's log (/wanderer fiche dump) when it is on.
 local function Log(step) if U.SheetLog then U.SheetLog(step) end end
 ns.SheetAway = Away
@@ -935,7 +940,9 @@ local function Sync()
 	if not hooked then return end
 	Log("sync")
 	if placeGame then placeGame() end
-	if not DollShown() then closedInFight = false end
+	if not DollShown() and closedInFight then closedInFight, closedAt = false, GetTime() end
+	if DollShown() and lone then lone, loneAt = false, GetTime() ns.SheetLoneKeys() end
+	if lone and not (On() and not GameChosen()) then lone = false ns.SheetLoneKeys() end
 	if Away() and closedInFight then
 		if window and window:IsShown() then window.quiet = true window:Hide() end
 	elseif Away() then
@@ -948,7 +955,7 @@ local function Sync()
 			window:Show()
 			window.quiet = nil
 		end
-	elseif window and window:IsShown() then
+	elseif window and window:IsShown() and not lone then
 		window.quiet = true
 		window:Hide()
 	end
@@ -956,6 +963,61 @@ local function Sync()
 	Log("synced")
 end
 ns.SheetSync = Sync
+
+-- The key of the sheet (or its micro button), after the game answered: see closedInFight and lone.
+local function Toggled(tab)
+	if tab ~= nil and tab ~= "PaperDollFrame" then return end
+	local now = GetTime()
+	if closedAt == now and not DollShown() and On() and not GameChosen() then
+		closedAt = nil
+		if not window then ns.CreateSheet() end
+		lone = true
+		window:Show()
+		ns.SheetLoneKeys()
+	elseif loneAt == now and DollShown() and InCombatLockdown() and window and window:IsShown() then
+		loneAt = nil
+		window.quiet = true
+		window:Hide()
+		window.quiet = nil
+		closedInFight = true
+	end
+end
+ns.SheetToggled = Toggled -- (tests)
+function ns.SheetLone() return lone end -- (tests)
+
+-- Ours alone out of a fight: the key of the sheet closes it (the game's, shut, would open out of sight). A button of ours bound
+-- in place of the game's action, out of a fight only, taken away as a fight starts or when ours is no longer alone. Escape
+-- closes it too while it is alone (the game's, shut, cannot take ours with it).
+local loneHolder, loneBound = nil, {}
+-- (Escape's list: a table, changed in a fight too, a frame later: never while the game goes through it)
+local function Special()
+	if not (UISpecialFrames and window) then return end
+	local alone = lone and window:IsShown()
+	local name, at = window:GetName(), nil
+	for index, entry in ipairs(UISpecialFrames) do if entry == name then at = index end end
+	if alone and not at then table.insert(UISpecialFrames, name) elseif not alone and at then table.remove(UISpecialFrames, at) end
+end
+function ns.SheetLoneKeys(fightStarts)
+	C_Timer.After(0, Special)
+	-- (made at once, in a fight too: it waits for the fight's end to bind the key)
+	if not loneHolder then
+		loneHolder = CreateFrame("Frame", "WandererOutfitsLoneKeys", UIParent)
+		local button = CreateFrame("Button", "WandererOutfitsLoneKey", UIParent)
+		button:SetScript("OnClick", function() if window and window:IsShown() then window:Hide() end end)
+		for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "UPDATE_BINDINGS" }) do pcall(loneHolder.RegisterEvent, loneHolder, event) end
+		loneHolder:SetScript("OnEvent", function(_, event) ns.SheetLoneKeys(event == "PLAYER_REGEN_DISABLED") end)
+	end
+	if InCombatLockdown() then return end
+	for key in pairs(loneBound) do Safe(SetOverrideBinding, loneHolder, true, key, nil) end
+	loneBound = {}
+	if not (lone and window and window:IsShown()) or fightStarts then return end
+	for _, key in ipairs({ GetBindingKey("TOGGLECHARACTER0") }) do
+		if type(key) == "string" and key ~= "" then
+			Safe(SetOverrideBindingClick, loneHolder, true, key, "WandererOutfitsLoneKey", "LeftButton")
+			loneBound[key] = true
+		end
+	end
+end
 
 -- The link above the game's sheet, back to Wanderer's.
 local function Reopen()
@@ -1337,6 +1399,7 @@ function ns.CreateSheet()
 	window:HookScript("OnHide", function(self)
 		-- (closed by us in a fight while the game's is still open: see closedInFight)
 		if InCombatLockdown() and not self.quiet and Away() then closedInFight = true end
+		if lone then lone = false ns.SheetLoneKeys() end
 		Listen(false)
 		BreatheAll()
 		hovered = nil
@@ -1355,7 +1418,7 @@ function ns.CreateSheet()
 	end
 	if window.closeButton and not InCombatLockdown() then
 		window.closeSecure = Skin.SecureInside(window.closeButton, "WandererOutfitsClose", function()
-			local opener = window:IsShown() and ns.GameOpener()
+			local opener = window:IsShown() and Away() and ns.GameOpener()
 			return opener and { "click", opener } or nil
 		end, nil, { sound = false })
 	end
@@ -1373,6 +1436,7 @@ function ns.InitSheet()
 	if not hooked and API("ToggleCharacter") then
 		hooksecurefunc("ToggleCharacter", function() if not hooked then Hook() end end)
 	end
+	if API("ToggleCharacter") then hooksecurefunc("ToggleCharacter", function(tab) Toggled(tab) end) end
 	-- (a setting changed, Outfits turned off: the sheet wanted now is the one shown)
 	ns.OnChanged(function()
 		Sync()

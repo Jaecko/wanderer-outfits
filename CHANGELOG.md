@@ -1,3 +1,8 @@
+# Wanderer Outfits 1.2.27
+
+Fixed
+- Closing the character sheet with its cross during a fight: the key of the sheet now opens it again with a single press.
+
 # Wanderer Outfits 1.2.26
 
 Fixed
