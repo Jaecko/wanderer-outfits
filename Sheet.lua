@@ -36,7 +36,6 @@ local TOP = 112 -- (under the heading and the tabs)
 local GAME_TOP, GAME_RULE = 54, 7 -- (the game look: the heading in the game's bar, a line of its actions, the rule, the tabs)
 local HANDS_GAP = 16
 local ZOOM_LEAST, ZOOM_MOST, ZOOM_STEP = 0.8, 1.2, 0.08 -- (a little closer or further, never a close-up)
-local TURN_STEP = 0.25 -- (a controller's cross, per press)
 local FACING = 0.35 -- (a little turned at first: three quarters read better than a full face)
 local BAND = 0.5 -- the dark band under a piece's words, at its square
 local SIDES, FLOOR, LIGHT = 0.42, 0.34, 0.07 -- the stage's dark sides and floor, the light behind your character
@@ -137,9 +136,7 @@ end
 ns.SheetBreathing = function() return next(breathing) ~= nil end -- (tests)
 
 -- A place's name, as the game says it.
-local function SlotName(slot)
-	return ns.SlotName(slot) or ""
-end
+local SlotName = U.SlotName
 
 -- Pieces -----------------------------------------------------------------------------------------------------
 
@@ -608,69 +605,16 @@ ns.SheetSlots = function() return slots end -- (tests)
 
 -- Your character ------------------------------------------------------------------------------------------------
 
+-- (an item held by the mouse, dropped on your character: put on, as the game's sheet does)
+local function Drop()
+	if not Clean(Safe(CursorHasItem)) then return false end
+	Safe(API("AutoEquipCursorItem"))
+	return true
+end
+
 local function MakeModel(parent)
-	local ok, model = pcall(CreateFrame, "PlayerModel", nil, parent)
-	if not ok then model = CreateFrame("Frame", nil, parent) end
-	model:EnableMouse(true)
-	model:EnableMouseWheel(true)
-	model.facing, model.zoom = FACING, 1
-	function model:Look()
-		if self.SetUnit then pcall(self.SetUnit, self, "player") end
-		if self.SetPortraitZoom then pcall(self.SetPortraitZoom, self, 0) end
-		if self.SetCamDistanceScale then pcall(self.SetCamDistanceScale, self, self.zoom) end
-		if self.SetFacing then pcall(self.SetFacing, self, self.facing) end
-		self:Light()
-	end
-	-- A soft warm light from the front, above and to the side, over an even ground light: the character reads
-	-- whole, its armor modelled, never a spotlight. (the newer clients take the light as one table, the older as
-	-- numbers; neither: the game's own light)
-	function model:Light()
-		if not self.SetLight then return end
-		local vector, color = rawget(_G, "CreateVector3D"), rawget(_G, "CreateColor")
-		if vector and color and pcall(self.SetLight, self, true, { omnidirectional = false, point = vector(-0.5, 0.5, -0.7),
-			ambientIntensity = 0.75, ambientColor = color(1, 0.97, 0.92), diffuseIntensity = 0.8, diffuseColor = color(1, 0.96, 0.9) }) then
-			return
-		end
-		pcall(self.SetLight, self, true, false, -0.5, 0.5, -0.7, 0.75, 1, 0.97, 0.92, 0.8, 1, 0.96, 0.9)
-	end
-	-- (an item held by the mouse, dropped on your character: put on, as the game's sheet does)
-	local function Drop()
-		if not Clean(Safe(CursorHasItem)) then return false end
-		Safe(API("AutoEquipCursorItem"))
-		return true
-	end
-	local function Stop(self) self.from = nil end
-	model:SetScript("OnMouseDown", function(self, button)
-		if button ~= "LeftButton" or Drop() then return end
-		self.from = GetCursorPosition()
-	end)
-	model:SetScript("OnMouseUp", Stop)
-	model:SetScript("OnHide", Stop)
-	model:SetScript("OnReceiveDrag", Drop)
-	model:SetScript("OnUpdate", function(self)
-		if not self.from then return end
-		if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then return Stop(self) end
-		local at = GetCursorPosition()
-		self.facing = self.facing + (at - self.from) * 0.012
-		self.from = at
-		if self.SetFacing then pcall(self.SetFacing, self, self.facing) end
-	end)
-	model:SetScript("OnMouseWheel", function(self, delta)
-		self.zoom = Skin.Within(self.zoom - delta * ZOOM_STEP, ZOOM_LEAST, ZOOM_MOST)
-		if self.SetCamDistanceScale then pcall(self.SetCamDistanceScale, self, self.zoom) end
-	end)
-	-- A controller: the cross's left and right turn it, the right stick brings it closer.
-	model.padAdjust = function(self, delta)
-		self.facing = self.facing + delta * TURN_STEP
-		if self.SetFacing then pcall(self.SetFacing, self, self.facing) end
-	end
-	model.padWheel = true
-	model.padTip = true
-	Skin.Tooltip(model, function()
-		if not (U.UsingPad and U.UsingPad()) then return L.MODEL_TIP end
-		return Skin.PadKeys and Skin.PadKeys({ { "PADDLEFT PADDRIGHT", "TURN" }, { "PADRSTICKAXIS", "ZOOM" } }) or L.MODEL_TIP_PAD
-	end)
-	return model
+	return Skin.Model3D(parent, { onDrop = Drop, facing = FACING, zoomLeast = ZOOM_LEAST, zoomMost = ZOOM_MOST, zoomStep = ZOOM_STEP,
+		tip = L.MODEL_TIP, tipPad = L.MODEL_TIP_PAD })
 end
 
 -- Characteristics -----------------------------------------------------------------------------------------------
@@ -960,8 +904,7 @@ local function DrawHeading()
 	local className, class = Safe(UnitClass, "player")
 	className, class = Clean(className), Clean(class)
 	if className then
-		local r, g, b = U.ClassColor(class)
-		parts[#parts + 1] = r and U.Colorize(className, r, g, b) or className
+		parts[#parts + 1] = U.ClassName(className, class)
 	end
 	window.who:SetText(table.concat(parts, "  ·  "))
 	-- Your item level, as the game shows it (from level 10, as the game does).
@@ -1100,7 +1043,7 @@ local function OnEvent(_, event, unit)
 	end
 	-- (your pet's model or bags are not yours: only your own change dresses your character again)
 	if event == "PLAYER_EQUIPMENT_CHANGED" or ((event == "UNIT_MODEL_CHANGED" or event == "UNIT_INVENTORY_CHANGED") and unit == "player") then
-		window.model:Look()
+		window.model:ShowUnit("player")
 	end
 	-- A piece put on: the card of what fits goes; your bags changed: it is drawn again where it is.
 	if flyout and flyout:IsShown() then
@@ -1379,7 +1322,7 @@ function ns.CreateSheet()
 	window:HookScript("OnShow", function(self)
 		Log("show")
 		Listen(true)
-		self.model:Look()
+		self.model:ShowUnit("player")
 		-- (your character comes a little after the window, slowly: the time for its model to be dressed)
 		BreatheIn(self.model, 0.45, 0.1)
 		ShowPage(DB().sheetPage or "stats")
@@ -1402,8 +1345,11 @@ function ns.CreateSheet()
 			if UISpecialFrames[index] == window:GetName() then table.remove(UISpecialFrames, index) end
 		end
 	end
-	if ns.SecureOver and window.closeButton and not InCombatLockdown() then
-		window.closeSecure = ns.SecureOver(window.closeButton, function() return window:IsShown() and ns.GameOpener() or nil end)
+	if window.closeButton and not InCombatLockdown() then
+		window.closeSecure = Skin.SecureInside(window.closeButton, "WandererOutfitsClose", function()
+			local opener = window:IsShown() and ns.GameOpener()
+			return opener and { "click", opener } or nil
+		end, nil, { sound = false })
 	end
 	-- (its bookmarks and drawer: Side.lua)
 	if ns.SideAttach then ns.SideAttach(window) end

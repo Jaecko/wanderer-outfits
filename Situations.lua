@@ -245,15 +245,7 @@ function ns.SituationWords()
 end
 
 function ns.InitSituations()
-	local waiting = false
-	local function Soon()
-		if waiting then return end
-		waiting = true
-		C_Timer.After(SETTLE, function()
-			waiting = false
-			Evaluate()
-		end)
-	end
+	local Soon = U.Debounce(SETTLE, Evaluate)
 	local events = CreateFrame("Frame")
 	for _, event in ipairs({ "PLAYER_MOUNT_DISPLAY_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS",
 		"PLAYER_UPDATE_RESTING", "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED" }) do

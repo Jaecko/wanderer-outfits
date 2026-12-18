@@ -87,17 +87,16 @@ function ns.SidePlaceTabs()
 	if not (tabs and owner) then return end
 	-- (the bookmarks are secure buttons: none placed, shown or hidden in a fight; again at its end)
 	if InCombatLockdown() then
-		tabs.late = true
+		U.AfterFight("outfitsSide", function() ns.SideAfterFight() end)
 		return
 	end
-	tabs.late = nil
 	local drawer = side ~= nil and side:IsShown()
 	local anchor = drawer and side or owner
 	local left = drawer and side.onLeft or leftSide
 	local shown = owner:IsShown() and Usable()
 	local visible = 0
 	for _, tab in ipairs(tabs.order) do
-		if ns.SecureSet then ns.SecureSet(tab) end
+		if tab.Refresh then tab:Refresh() end
 		-- (a page the game does not have: no bookmark)
 		local has = rawget(_G, D.pages[tab.key].frame) ~= nil
 		tab:SetShown(shown and has)
@@ -131,7 +130,10 @@ local function MakeTabs()
 			-- and says why in the sheet's log)
 			if ns.SheetOpenPage then ns.SheetOpenPage(frame) else ns.SideToggle(frame) end
 		end
-		local tab = ns.SecureButton and ns.SecureButton("WandererOutfitsBookmark" .. key, owner, function() return (not CanOpen()) and ns.GameTab(frame) or nil end, Clicked)
+		local tab = Skin.SecureButton("WandererOutfitsBookmark" .. key, owner, function()
+			local game = (not CanOpen()) and ns.GameTab(frame) or nil
+			return game and { "click", game } or nil
+		end, Clicked, { sound = false })
 		if not tab then
 			tab = CreateFrame("Button", nil, owner)
 			tab:SetScript("OnClick", Clicked)
@@ -558,14 +560,15 @@ local function DrawDetail()
 		button:Show()
 		-- (the game's page: a secure button over it clicks the game's tab; never made, moved or shown in a fight)
 		if not InCombatLockdown() then
-			if action.game and ns.SecureOver and not button.over then
-				button.over = ns.SecureOver(button, function()
-					return button.action and button.action.game and ns.GameTab(button.action.game) or nil
-				end, function() Skin.Play("click") end)
+			if action.game and not button.over then
+				button.over = Skin.SecureInside(button, "WandererOutfitsOver" .. index, function()
+					local game = button.action and button.action.game and ns.GameTab(button.action.game)
+					return game and { "click", game } or nil
+				end)
 			end
 			if button.over then
 				button.over:SetShown(action.game ~= nil)
-				ns.SecureSet(button.over)
+				button.over:Refresh()
 			end
 		end
 	end
@@ -1056,13 +1059,13 @@ function ns.SideAttach(sheet)
 		sheet:HookScript("OnHide", function()
 			ns.SideClose(true)
 			ns.SidePlaceTabs()
-			if ns.SecureRefresh then ns.SecureRefresh() end
+			Skin.SecureRefresh()
 		end)
 		sheet:HookScript("OnShow", function()
 			CheckLook()
 			leftSide = PickSide()
 			ns.SidePlaceTabs()
-			if ns.SecureRefresh then ns.SecureRefresh() end
+			Skin.SecureRefresh()
 		end)
 		-- (LB and RB from the sheet alone: its first page, its last; the drawer's own keys are its own)
 		if Skin and Skin.PadWindow then
@@ -1195,10 +1198,8 @@ Key("WandererOutfitsSidePreviousGroup", function() Jump(-1) end)
 Key("WandererOutfitsSideNextGroup", function() Jump(1) end)
 
 -- A fight over: the bookmarks made, placed and their attributes put again.
-local after = CreateFrame("Frame")
-after:RegisterEvent("PLAYER_REGEN_ENABLED")
-after:SetScript("OnEvent", function()
+function ns.SideAfterFight()
 	if not owner then return end
 	CheckLook()
 	ns.SidePlaceTabs()
-end)
+end

@@ -128,7 +128,7 @@ end
 local function StateLine(entry, summary)
 	local function Names(pieces, slots)
 		local words = {}
-		for _, piece in ipairs(pieces) do words[#words + 1] = slots and ns.SlotName(piece.slot) or ns.PieceName(piece) end
+		for _, piece in ipairs(pieces) do words[#words + 1] = slots and U.SlotName(piece.slot, true) or ns.PieceName(piece) end
 		return table.concat(words, ", ")
 	end
 	if summary.missing[1] then return L.ROW_MISSING:format(Names(summary.missing)), "bad" end
@@ -702,7 +702,7 @@ function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 15: an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 31 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 34 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,

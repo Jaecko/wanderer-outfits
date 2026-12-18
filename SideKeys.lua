@@ -18,16 +18,7 @@ local W = Wanderer
 local U = W and W.Util
 local Safe = U and U.Safe
 
--- Secure buttons -------------------------------------------------------------------------------------------------------
-
-local secure = setmetatable({}, { __mode = "k" }) -- button -> its target: function() -> the game's button to click, or nil
-local later = false -- attributes waiting for the end of a fight
-
--- Whether the game acts on the press of a key (else on its release): its setting, the half of a press its buttons answer.
-function ns.UseKeyDown()
-	local value = Safe(GetCVar, "ActionButtonUseKeyDown")
-	return value == true or value == 1 or value == "1"
-end
+-- (the secure buttons are the kit's: Skin.SecureButton, Skin.SecureInside)
 
 -- The game's button that opens its character frame (a click on it is a press of the key of the sheet).
 function ns.GameOpener()
@@ -43,59 +34,6 @@ function ns.GameTab(frameName)
 		if type(tab) == "table" and tab.frameName == frameName then return tab end
 	end
 	return nil
-end
-
--- A button's attributes as its target wants them now (a click on the game's button, or nothing: only our PostClick).
-function ns.SecureSet(button)
-	if InCombatLockdown() then
-		later = true
-		return
-	end
-	local target = secure[button] and secure[button]()
-	if target then
-		button:SetAttribute("type", "click")
-		button:SetAttribute("clickbutton", target)
-	else
-		button:SetAttribute("type", nil)
-		button:SetAttribute("clickbutton", nil)
-	end
-end
-
-function ns.SecureRefresh()
-	for button in pairs(secure) do ns.SecureSet(button) end
-end
-
--- A secure button: target() says which button of the game's it clicks (nil: none now); post(button, ...) runs after.
-function ns.SecureButton(name, parent, target, post)
-	local ok, button = pcall(CreateFrame, "Button", name, parent, "SecureActionButtonTemplate")
-	if not ok or not button then return nil end
-	button:RegisterForClicks("AnyUp", "AnyDown")
-	secure[button] = target
-	-- A secure button registered for both halves of a press (the game decides which one acts: its cvar ActionButtonUseKeyDown)
-	-- gets our PostClick for both: ours acts on that one half only, never twice for one press.
-	button:SetScript("PostClick", function(self, which, down)
-		if down ~= nil and (down and true or false) ~= ns.UseKeyDown() then return end
-		if post then post(self, which, down) end
-	end)
-	ns.SecureSet(button)
-	return button
-end
-
--- A secure button laid over another (ours, a cross, an action): it takes the click, the hover still reaches the one below.
--- (named: a controller's key clicks a secure button by its name, the only press the game takes there)
-local overs = 0
-function ns.SecureOver(under, target, post)
-	overs = overs + 1
-	local button = ns.SecureButton("WandererOutfitsOver" .. overs, under:GetParent() or under, target, post)
-	if not button then return nil end
-	button.padPrimary = "LeftButton"
-	button:SetAllPoints(under)
-	button:SetFrameLevel((under:GetFrameLevel() or 1) + 4)
-	for _, script in ipairs({ "OnEnter", "OnLeave" }) do
-		button:HookScript(script, function() local run = under:GetScript(script) if run then run(under) end end)
-	end
-	button.under = under
-	return button
 end
 
 -- The keys ---------------------------------------------------------------------------------------------------------------
@@ -140,10 +78,9 @@ function ns.SideKeysApply()
 		return
 	end
 	pending = false
-	later = false
 	for key in pairs(bound) do Safe(SetOverrideBinding, holder, false, key, nil) end
 	bound = {}
-	ns.SecureRefresh()
+	W.Skin.SecureRefresh()
 	if not Ours() then return end
 	for action, page in pairs(ACTIONS) do
 		for _, key in ipairs({ GetBindingKey(action) }) do
@@ -155,17 +92,18 @@ function ns.SideKeysApply()
 	end
 end
 
-function ns.SideKeysPending() return pending or later end
+function ns.SideKeysPending() return pending end
 
 function ns.InitSideKeys()
 	if holder or not (W and ns.Settings) then return end
 	holder = CreateFrame("Frame", "WandererOutfitsKeys", UIParent)
 	for page, name in pairs(NAMES) do
 		-- (the sheet shut: the click goes to the game's button that opens it; open: nothing of the game's, our drawer only)
-		ns.SecureButton(name, UIParent, function()
+		W.Skin.SecureButton(name, UIParent, function()
 			if SheetShown() or not Ours() then return nil end
-			return ns.GameOpener()
-		end, function() Pressed(page) end)
+			local opener = ns.GameOpener()
+			return opener and { "click", opener } or nil
+		end, function() Pressed(page) end, { sound = false })
 	end
 	for _, event in ipairs({ "UPDATE_BINDINGS", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do pcall(holder.RegisterEvent, holder, event) end
 	holder:SetScript("OnEvent", function() ns.SideKeysApply() end)
