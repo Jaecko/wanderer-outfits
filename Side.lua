@@ -96,10 +96,10 @@ function ns.SidePlaceTabs()
 	local shown = owner:IsShown() and Usable()
 	local visible = 0
 	for _, tab in ipairs(tabs.order) do
-		if tab.Refresh then tab:Refresh() end
 		-- (a page the game does not have: no bookmark)
 		local has = rawget(_G, D.pages[tab.key].frame) ~= nil
 		tab:SetShown(shown and has)
+		if tab.over then tab.over:Refresh() end -- (after the tab is shown: what it does read for the tab as it is)
 		if shown and has then
 			visible = visible + 1
 			local out = tab.chosen and 5 or 0
@@ -130,14 +130,13 @@ local function MakeTabs()
 			-- and says why in the sheet's log)
 			if ns.SheetOpenPage then ns.SheetOpenPage(frame) else ns.SideToggle(frame) end
 		end
-		local tab = Skin.SecureButton("WandererOutfitsBookmark" .. key, owner, function()
+		-- (our own button; the kit lays a secure one over it, from outside the sheet, when the game's tab must be the click)
+		local tab = CreateFrame("Button", nil, owner)
+		tab:SetScript("OnClick", Clicked)
+		tab.over = Skin.SecureInside(tab, "WandererOutfitsBookmark" .. key, function()
 			local game = (not CanOpen()) and ns.GameTab(frame) or nil
 			return game and { "click", game } or nil
 		end, Clicked, { sound = false })
-		if not tab then
-			tab = CreateFrame("Button", nil, owner)
-			tab:SetScript("OnClick", Clicked)
-		end
 		tab:SetSize(TAB_W, TAB_H)
 		tab.key = key
 		-- (never where the controller starts: the sheet's own pieces first)
@@ -566,10 +565,7 @@ local function DrawDetail()
 					return game and { "click", game } or nil
 				end)
 			end
-			if button.over then
-				button.over:SetShown(action.game ~= nil)
-				button.over:Refresh()
-			end
+			if button.over then button.over:Refresh() end
 		end
 	end
 	detail.others:ClearAllPoints()

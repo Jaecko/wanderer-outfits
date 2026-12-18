@@ -80,17 +80,10 @@ local function DollShown()
 	local sheet, doll = Game(), Doll()
 	return sheet ~= nil and sheet:IsShown() and doll ~= nil and doll:IsShown() and true or false
 end
--- (in a fight ours cannot be opened: its secure buttons make it a protected window, shown by the game alone. The game's own
--- sheet until the fight is over, then ours in its place if the sheet is still open; ours already open stays)
-local function Locked() return InCombatLockdown() and not (window and window:IsShown()) end
-local function Away()
-	if not (On() and not GameChosen() and DollShown()) then return false end
-	if Locked() then
-		U.AfterFight("outfitsSheet", function() if ns.SheetSync then ns.SheetSync() end end)
-		return false
-	end
-	return true
-end
+local function Away() return On() and not GameChosen() and DollShown() end
+-- (ours closed by its cross in a fight: the game's sheet, still open out of sight, cannot be closed by us then; ours is not
+-- shown again over it until the game's closes, by its key or at its next opening)
+local closedInFight = false
 -- A line of the sheet's log (/wanderer fiche dump) when it is on.
 local function Log(step) if U.SheetLog then U.SheetLog(step) end end
 ns.SheetAway = Away
@@ -942,7 +935,10 @@ local function Sync()
 	if not hooked then return end
 	Log("sync")
 	if placeGame then placeGame() end
-	if Away() then
+	if not DollShown() then closedInFight = false end
+	if Away() and closedInFight then
+		if window and window:IsShown() then window.quiet = true window:Hide() end
+	elseif Away() then
 		if not window then ns.CreateSheet() end
 		if window:IsShown() then
 			Draw()
@@ -953,13 +949,8 @@ local function Sync()
 			window.quiet = nil
 		end
 	elseif window and window:IsShown() then
-		-- (a protected window in a fight: hidden once it is over)
-		if InCombatLockdown() and window.IsProtected and window:IsProtected() then
-			U.AfterFight("outfitsSheet", function() if ns.SheetSync then ns.SheetSync() end end)
-		else
-			window.quiet = true
-			window:Hide()
-		end
+		window.quiet = true
+		window:Hide()
 	end
 	if reopen then reopen:SetShown(On() and GameChosen() and DollShown()) end
 	Log("synced")
@@ -1343,7 +1334,9 @@ function ns.CreateSheet()
 		ShowPage(DB().sheetPage or "stats")
 		Draw(true)
 	end)
-	window:HookScript("OnHide", function()
+	window:HookScript("OnHide", function(self)
+		-- (closed by us in a fight while the game's is still open: see closedInFight)
+		if InCombatLockdown() and not self.quiet and Away() then closedInFight = true end
 		Listen(false)
 		BreatheAll()
 		hovered = nil
