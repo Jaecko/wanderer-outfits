@@ -1,3 +1,8 @@
+# Wanderer Outfits 1.2.25
+
+Fixed
+- Opening the character sheet during a fight gave an error (blocked action) every time: in a fight the game's own sheet opens, and Wanderer's takes its place once the fight is over if the sheet is still open.
+
 # Wanderer Outfits 1.2.23
 
 Added

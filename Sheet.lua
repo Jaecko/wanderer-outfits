@@ -80,7 +80,17 @@ local function DollShown()
 	local sheet, doll = Game(), Doll()
 	return sheet ~= nil and sheet:IsShown() and doll ~= nil and doll:IsShown() and true or false
 end
-local function Away() return On() and not GameChosen() and DollShown() end
+-- (in a fight ours cannot be opened: its secure buttons make it a protected window, shown by the game alone. The game's own
+-- sheet until the fight is over, then ours in its place if the sheet is still open; ours already open stays)
+local function Locked() return InCombatLockdown() and not (window and window:IsShown()) end
+local function Away()
+	if not (On() and not GameChosen() and DollShown()) then return false end
+	if Locked() then
+		U.AfterFight("outfitsSheet", function() if ns.SheetSync then ns.SheetSync() end end)
+		return false
+	end
+	return true
+end
 -- A line of the sheet's log (/wanderer fiche dump) when it is on.
 local function Log(step) if U.SheetLog then U.SheetLog(step) end end
 ns.SheetAway = Away
@@ -943,8 +953,13 @@ local function Sync()
 			window.quiet = nil
 		end
 	elseif window and window:IsShown() then
-		window.quiet = true
-		window:Hide()
+		-- (a protected window in a fight: hidden once it is over)
+		if InCombatLockdown() and window.IsProtected and window:IsProtected() then
+			U.AfterFight("outfitsSheet", function() if ns.SheetSync then ns.SheetSync() end end)
+		else
+			window.quiet = true
+			window:Hide()
+		end
 	end
 	if reopen then reopen:SetShown(On() and GameChosen() and DollShown()) end
 	Log("synced")
