@@ -1,3 +1,8 @@
+# Wanderer Outfits 1.2.28
+
+### Fixed
+- After closing the character sheet without the game's own sheet following it, any action (an outfit, a piece of gear, a setting) no longer opens it again.
+
 # Wanderer Outfits 1.2.27
 
 ### Fixed

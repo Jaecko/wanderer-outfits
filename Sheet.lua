@@ -78,11 +78,12 @@ local function Doll() return rawget(_G, "PaperDollFrame") end
 -- The game's sheet open on your equipment.
 local function DollShown()
 	local sheet, doll = Game(), Doll()
-	return sheet ~= nil and sheet:IsShown() and doll ~= nil and doll:IsShown() and true or false
+	return sheet ~= nil and type(sheet.IsShown) == "function" and sheet:IsShown() and doll ~= nil
+		and type(doll.IsShown) == "function" and doll:IsShown() and true or false
 end
 local function Away() return On() and not GameChosen() and DollShown() end
--- (ours closed by its cross in a fight: the game's sheet, still open out of sight, cannot be closed by us then; ours is not
--- shown again over it until the game's closes, by its key or at its next opening)
+-- (ours closed while the game's sheet stays open out of sight (in a fight it cannot be closed by us; out of one it may not
+-- have followed): ours is not shown again over it until the game's closes, by its key or at its next opening)
 local closedInFight = false
 -- (and the other way: ours shown alone, the game's shut. The key of the sheet pressed after that cross shuts the game's, out of
 -- sight: ours comes alone then, at once, so each press does what the player sees. Pressed again in the fight, the game's opens
@@ -169,13 +170,13 @@ end
 ns.WearWords = WearWords -- (tests)
 
 -- Its enchant in the game's own words (its tooltip's enchant line, "Enchanted:" left out); nil: none, or not known
--- yet (asked again at the next drawing). Kept by link: a link carries its enchant.
-local function EnchantWords(slot, link)
+-- yet (asked again at the next drawing). Kept by link: a link carries its enchant. unit: whose piece (you unless said).
+local function EnchantWords(slot, link, unit)
 	local id = link and link:match("item:%d+:(%d*)")
 	if not id or id == "" or id == "0" then return nil end
 	if enchants[link] ~= nil then return enchants[link] or nil end
 	local tips = rawget(_G, "C_TooltipInfo")
-	local data = tips and tips.GetInventoryItem and Clean(Safe(tips.GetInventoryItem, "player", slot))
+	local data = tips and tips.GetInventoryItem and Clean(Safe(tips.GetInventoryItem, unit or "player", slot))
 	if type(data) ~= "table" then return nil end
 	local kinds = rawget(_G, "Enum") and Enum.TooltipDataLineType
 	local kind = kinds and kinds.ItemEnchantmentPermanent
@@ -270,26 +271,23 @@ function ns.SheetMarkFits()
 	C_Timer.After(0.05, function() for _, row in ipairs(slots) do MarkFit(row) end end)
 end
 
--- A piece's place drawn. changed (a drawing while the window was already shown): words that changed come up slowly.
-local function FillSlot(row, changed)
+-- A piece drawn at its place: its square, its name, the line under it (unit: whose piece; wear: its wear words, yours
+-- only). False for an empty place: only its outline, quiet; its name under the mouse.
+local function DrawPiece(row, link, icon, unit, wear)
 	local slot = row.slot
-	local link = Clean(Safe(GetInventoryItemLink, "player", slot))
-	local icon = Clean(Safe(GetInventoryItemTexture, "player", slot))
-	local before = row.link
 	row.link = link
 	row.icon.texture:SetVertexColor(1, 1, 1)
 	if row.icon.texture.SetDesaturated then row.icon.texture:SetDesaturated(false) end
 	if not (link or icon) then
-		-- (an empty place: only its outline, quiet; its name under the mouse)
 		row.icon:Set(EmptyIcon(slot), nil)
 		row.icon:SetAlpha(EMPTY_ALPHA)
 		row.name:SetText("")
 		row.line:SetText("")
 		row.band:Hide()
-		return
+		return false
 	end
 	row.icon:SetAlpha(1)
-	local quality = Clean(Safe(API("GetInventoryItemQuality"), "player", slot))
+	local quality = Clean(Safe(API("GetInventoryItemQuality"), unit, slot)) or (link and select(3, U.ItemInfo(link)))
 	row.icon:Set(icon or (link and U.ItemIcon(U.ItemID(link))), quality)
 	row.name:SetText(U.LinkName(link) or Clean((Safe(C_Item and C_Item.GetItemInfo or API("GetItemInfo"), link))) or SlotName(slot))
 	row.name:SetTextColor(U.QualityColor(quality or 1))
@@ -298,15 +296,28 @@ local function FillSlot(row, changed)
 	local parts = {}
 	local level = link and U.ItemLevel(link)
 	if level and level > 0 then parts[#parts + 1] = L.SLOT_LEVEL:format(level) end
-	local enchant = EnchantWords(slot, link)
+	local enchant = EnchantWords(slot, link, unit)
 	if enchant then parts[#parts + 1] = Skin.Colorize(enchant, "good") end
-	local wear = WearWords(slot)
 	if wear then parts[#parts + 1] = Skin.Colorize(wear, "bad") end
 	if row.side == "right" then
 		for index = 1, math.floor(#parts / 2) do parts[index], parts[#parts + 1 - index] = parts[#parts + 1 - index], parts[index] end
 	end
 	row.line:SetText(table.concat(parts, U.SEPARATOR))
 	FitBand(row)
+	return true
+end
+
+-- Another player's piece (the inspection sheet, InspectSheet.lua): read only, its link as the game gave it.
+function ns.SheetFillPiece(row, link, unit) DrawPiece(row, link, nil, unit) end
+
+-- A piece's place drawn. changed (a drawing while the window was already shown): words that changed come up slowly.
+local function FillSlot(row, changed)
+	local slot = row.slot
+	local link = Clean(Safe(GetInventoryItemLink, "player", slot))
+	local icon = Clean(Safe(GetInventoryItemTexture, "player", slot))
+	local before = row.link
+	local wear = (link or icon) and WearWords(slot) or nil
+	if not DrawPiece(row, link, icon, "player", wear) then return end
 	if changed and link ~= before then
 		BreatheIn(row.name, 0.3)
 		BreatheIn(row.line, 0.3, 0.05)
@@ -545,9 +556,15 @@ function ns.SizeSlot(row, width, height)
 	row.line:SetWidth(row.textWidth)
 end
 
+-- Another player's piece: its tooltip compared with yours, Shift+click links it; nothing taken, worn nor dropped.
+local function ReadOnlyEnter(self)
+	local anchor = self.side == "right" and "ANCHOR_LEFT" or "ANCHOR_RIGHT"
+	if not Skin.ShowGameTip(self, self.link, anchor) then Skin.ShowTip(self, { { SlotName(self.slot), 1, 1, 1 } }, anchor) end
+end
+
 -- A row of a piece: its square, its name, a line under it, on a dark band fading toward your character; on the
--- right column the square is on the right and everything mirrored.
-local function MakeSlot(parent, slot, side, width)
+-- right column the square is on the right and everything mirrored. readOnly: another player's (not one of yours).
+local function MakeSlot(parent, slot, side, width, readOnly)
 	local row = CreateFrame("Button", nil, parent)
 	row.slot, row.side = slot, side
 	row.icon = Skin.Icon(row, SQUARE)
@@ -589,6 +606,20 @@ local function MakeSlot(parent, slot, side, width)
 		row.hover:SetColorTexture(1, 1, 1, 0.12)
 	end
 	row.hover:Hide()
+	if readOnly then
+		row:SetScript("OnClick", function(self) if self.link then U.ItemClick(self.link) end end)
+		row:SetScript("OnEnter", function(self)
+			self.hover:Show()
+			Skin.FadingRule(self.band, BAND + 0.2, self.side == "right", BLACK)
+			ReadOnlyEnter(self)
+		end)
+		row:SetScript("OnLeave", function(self)
+			self.hover:Hide()
+			Skin.FadingRule(self.band, BAND, self.side == "right", BLACK)
+			Skin.HideTip(self)
+		end)
+		return row
+	end
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	row:RegisterForDrag("LeftButton")
 	row:SetScript("OnClick", SlotClick)
@@ -1174,7 +1205,7 @@ local function PlaceSheet(self, width, height)
 		row:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", math.floor((area - handsWidth) / 2) + (index - 1) * (handWidth + HANDS_GAP), -16)
 	end
 	-- (a piece's band by its words' new room)
-	for _, row in ipairs(slots) do
+	for _, row in ipairs(self.slotRows or slots) do
 		if row.band:IsShown() then FitBand(row) end
 	end
 	-- Your character between the columns, and the ground behind them.
@@ -1203,13 +1234,18 @@ local function PlaceSheet(self, width, height)
 	self.down:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(margin + side + 12), margin)
 	self.said:ClearAllPoints()
 	self.said:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(margin + side + 24), margin + 4)
-	self.tabs.fit = side
-	self.tabs:Layout()
-	local room = height - (margin + top) - margin
-	pages.stats.list:Resize(side, room - 18)
-	pages.outfits.list:Resize(side, room - 30)
-	pages.titles.list:Resize(side, room)
+	for _, tabs in ipairs({ self.tabs, self.moreTabs }) do
+		tabs.fit = side
+		tabs:Layout()
+	end
+	-- (each page: its list as tall as the room leaves it, past what stands under it; or its own fitting)
+	local room = height - (margin + top + (self.sideDown or 0)) - margin
+	for _, page in pairs(self.pages or pages) do
+		if page.list then page.list:Resize(side, room - (page.under or 0)) end
+		if page.Fit then page:Fit(side, room) end
+	end
 end
+ns.PlaceSheet = PlaceSheet
 
 -- Its pieces, made once: Skin.Window has made the frame, the heading (your name, your guild), the cog and the "?".
 local function BuildSheet(frame)
@@ -1397,8 +1433,9 @@ function ns.CreateSheet()
 		Draw(true)
 	end)
 	window:HookScript("OnHide", function(self)
-		-- (closed by us in a fight while the game's is still open: see closedInFight)
-		if InCombatLockdown() and not self.quiet and Away() then closedInFight = true end
+		-- (closed by you while the game's is still open, out of sight: see closedInFight. In a fight, or out of one when the
+		-- game's did not follow (its micro button missing, another way of closing): never shown again by a mere refresh)
+		if not self.quiet and Away() then closedInFight = true end
 		if lone then lone = false ns.SheetLoneKeys() end
 		Listen(false)
 		BreatheAll()
