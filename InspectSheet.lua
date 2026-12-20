@@ -250,13 +250,24 @@ local function Build(frame)
 	ns.ProfilePages(window)
 end
 
+-- The sheet laid out as yours, then the inspection band kept over the equipment only: it stops before the pages'
+-- column, never over their tabs.
+local function Place(self, width, height)
+	ns.PlaceSheet(self, width, height)
+	local band, side = self.band, self.side
+	if not (band and side) then return end
+	band:ClearAllPoints()
+	band:SetPoint("TOPLEFT", self, "TOPLEFT", self.margin, -(self.margin + self.top - BAND + 2))
+	band:SetPoint("TOPRIGHT", self, "TOPRIGHT", -(self.margin + (side:GetWidth() or 0) + 20), -(self.margin + self.top - BAND + 2))
+end
+
 local function Create()
 	if window then return window end
 	Skin.Window({ name = "WandererOutfitsInspect", title = "", titleFont = "GameFontNormalHuge", settings = "ext:outfits",
 		point = { "CENTER", UIParent, "CENTER", 0, 30 }, save = "outfitsInspectPos", key = "outfitsInspect",
 		width = WIDTH, height = HEIGHT, minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT, maxWidth = MAX_WIDTH,
 		maxHeight = math.max(HEIGHT, math.min(MAX_HEIGHT, (UIParent:GetHeight() or MAX_HEIGHT) - 48)),
-		Build = Build, Layout = ns.PlaceSheet })
+		Build = Build, Layout = Place })
 	drawSoon = U.Debounce(0.1, Draw)
 	window.events = CreateFrame("Frame", nil, window)
 	window.events:SetScript("OnEvent", OnEvent)
