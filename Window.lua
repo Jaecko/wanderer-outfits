@@ -710,8 +710,8 @@ function ns.Init()
 		title = L.ADDON,
 		news = L.NEWS_LINES,
 		-- (the situations: on, but nothing happens until an outfit is tied to one)
-		-- (the character sheet: Wanderer's, the game's a link away; off: the game's, as before)
-		defaults = { enabled = true, situations = true, suggest = true, poleOnCast = true, weaponsOnMount = true, sheet = true, gearLog = true },
+		-- (the character sheet: Wanderer's, the game's a link away; off: the game's, as before; the same sheet to inspect)
+		defaults = { enabled = true, situations = true, suggest = true, poleOnCast = true, weaponsOnMount = true, sheet = true, inspect = true, gearLog = true },
 		launcher = { label = L.TITLE, open = function() ns.Toggle() end },
 		refresh = function() ns.Changed() end,
 		-- (as every page: the switch, its window, what is done for you)
@@ -724,6 +724,8 @@ function ns.Init()
 			end), enabled, on)
 			-- (the character key: Wanderer's sheet in place of the game's)
 			o.Under(o.Checkbox("outfits", "sheet", L.SHEET, L.SHEET_DESC, ns.Changed), enabled, on)
+			-- (inspecting a player: Wanderer's sheet in place of the game's inspection window)
+			o.Under(o.Checkbox("outfits", "inspect", L.INSPECT_OPTION, L.INSPECT_OPTION_DESC, ns.Changed), enabled, on)
 			o.Header(L.SECTION_AUTOMATIONS)
 			o.Under(o.Checkbox("outfits", "gearLog", L.GEAR_LOG, L.GEAR_LOG_DESC, ns.AskGearLog), enabled, on)
 			o.Under(o.Checkbox("outfits", "situations", L.SITUATIONS, L.SITUATIONS_DESC, ns.Changed), enabled, on)
@@ -760,6 +762,7 @@ function ns.Init()
 	ns.InitPresence()
 	ns.InitGearLog()
 	ns.InitSheet()
+	ns.InitInspect()
 	ns.OnChanged(Draw)
 	-- (Outfits turned off with the card at the mouse open: it goes, as the window does)
 	ns.OnChanged(function()

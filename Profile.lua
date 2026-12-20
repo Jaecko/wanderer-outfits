@@ -1,0 +1,532 @@
+local _, ns = ...
+local L = ns.L
+
+-- The pages the character sheet and the inspection share (Sheet.lua, InspectSheet.lua), under the same tabs: the
+-- characteristics (yours as the game counts them; another player's added up from their pieces, beside yours), the
+-- talents (three branches, their points, a few talents taken; your calculator a click away, or their talents copied
+-- into it), the wealth (the game's own statistics of gold: peak, earned, auction house, costs, and where the gold comes
+-- from) and a dozen statistics face to face. Another player's figures come from the game's comparison of achievements
+-- (Wanderer's CompareStats): read while the sheet is open, never kept once it is closed, no ranking, no list of anyone.
+-- Each page scrolls when the window is short; its lines wrap when it is narrow.
+
+local W = Wanderer
+local U = W and W.Util
+local Skin = W and W.Skin
+local Safe, Clean = U and U.Safe, U and U.Clean
+local function API(name) return rawget(_G, name) end
+
+local BAR_ROOM = 16 -- the scroll bar's room at the right
+local ROW = 18 -- a line's least height
+local GAP = 12 -- between the values' columns
+local VALUE_LEAST = 44 -- a column's least width
+local WHEEL = 40 -- pixels a wheel's notch scrolls
+local FOOT = 30 -- the buttons' line under a page
+local SEARCH = 32 -- the search line above a page
+local BRANCH_MOST = 51 -- the points a branch may hold (its bar full)
+local SOURCE_HEIGHT = 10
+
+-- The game's statistics of gold (category 140), grouped as the page shows them.
+local WEALTH = {
+	{ words = "WEALTH_FORTUNE", ids = { 334, 328, 753 } },
+	{ words = "WEALTH_AUCTIONS", ids = { 329, 330, 919, 332, 331 } },
+	{ words = "WEALTH_COSTS", ids = { 1146, 1148, 1150, 1147 } },
+}
+-- Where the gold comes from: looted, quests, merchants, the auction house.
+local SOURCES = {
+	{ id = 333, words = "SOURCE_LOOT", color = { 0.44, 0.66, 0.86 } },
+	{ id = 326, words = "SOURCE_QUESTS", color = { 0.64, 0.6, 0.52 } },
+	{ id = 921, words = "SOURCE_VENDORS", color = { 0.3, 0.45, 0.62 } },
+	{ id = 919, words = "SOURCE_AUCTIONS", color = { 0.88, 0.72, 0.3 } },
+}
+-- A dozen statistics face to face: quests, creatures, deaths, falls, dungeons, honorable kills, fish, flights, hearth,
+-- duels, bandages, deaths by other players.
+local RECORDS = { 98, 107, 60, 114, 932, 588, 1518, 349, 353, 319, 344, 1501 }
+-- An item's attributes first (their order on the game's tooltips), its armor after them.
+local FIRST_STATS = { "ITEM_MOD_STRENGTH_SHORT", "ITEM_MOD_AGILITY_SHORT", "ITEM_MOD_STAMINA_SHORT", "ITEM_MOD_INTELLECT_SHORT",
+	"ITEM_MOD_SPIRIT_SHORT", "RESISTANCE0_NAME" }
+
+-- Every statistic another player's comparison is asked for.
+ns.PROFILE_IDS = {}
+do
+	local seen = {}
+	local function Add(id) if not seen[id] then seen[id], ns.PROFILE_IDS[#ns.PROFILE_IDS + 1] = true, id end end
+	for _, group in ipairs(WEALTH) do for _, id in ipairs(group.ids) do Add(id) end end
+	for _, source in ipairs(SOURCES) do Add(source.id) end
+	for _, id in ipairs(RECORDS) do Add(id) end
+end
+
+function ns.ProfileTabs()
+	return { { "stats", L.TAB_STATS }, { "talents", L.TAB_TALENTS }, { "wealth", L.TAB_WEALTH }, { "records", L.SIDE_TAB_STATS } }
+end
+
+-- Figures ---------------------------------------------------------------------------------------------------------
+
+local function Big(number) return ns.SideData and ns.SideData.Big and ns.SideData.Big(number) or tostring(number) end
+
+-- A statistic as the game wrote it: shown (money with its coins, a count with its thousands apart, anything else as it
+-- is) and its value to compare (nil when there is none).
+local function Figure(text)
+	text = Clean(text)
+	if text == nil then return "--", nil end
+	local copper = W.StatCopper and W.StatCopper(tostring(text))
+	if copper then return U.Coins(copper), copper end
+	local number = tonumber((tostring(text):gsub("[%s,%.]", "")))
+	if number then return Big(number), number end
+	return tostring(text), nil
+end
+ns.ProfileFigure = Figure -- (tests)
+
+local function StatName(id)
+	local _, name = Safe(API("GetAchievementInfo"), id)
+	name = Clean(name)
+	return type(name) == "string" and name ~= "" and name or nil
+end
+
+local function Mine(id) return Clean(Safe(API("GetStatistic"), id)) end
+
+-- The other player's figure (nil when not read), and what to show in its place meanwhile.
+local function Theirs(who, id)
+	if who.stats then return who.stats[id] end
+	return nil
+end
+
+-- Words for the other player's figures not read (yet).
+local STATE_WORDS = { waiting = "STATE_WAITING", unavailable = "STATE_UNAVAILABLE", fight = "STATE_FIGHT", far = "STATE_FAR",
+	gone = "STATE_FAR" }
+local function StateWords(who)
+	if who.stats then return nil end
+	return L[STATE_WORDS[who.state or "waiting"] or "STATE_LATER"]
+end
+
+-- The heading's facts of a player: their honor rank, their achievement points (yours read live; another player's
+-- once their comparison answered). nil where not known.
+function ns.ProfileFacts(unit, points)
+	local honor
+	local rank = Clean(Safe(API("UnitPVPRank"), unit))
+	if type(rank) == "number" and rank >= 5 then honor = Clean((Safe(API("GetPVPRankInfo"), rank, unit))) end
+	if unit == "player" then points = Clean(Safe(API("GetTotalAchievementPoints"))) end
+	return { type(honor) == "string" and honor ~= "" and honor or nil, type(points) == "number" and points > 0 and Big(points) or nil }
+end
+
+-- A page that scrolls ---------------------------------------------------------------------------------------------
+
+local function Scroll(page, offset)
+	local most = math.max(0, (page.childHeight or 0) - (page.viewHeight or 0))
+	page.offset = math.max(0, math.min(most, math.floor(offset + 0.5)))
+	page.scroll:SetVerticalScroll(page.offset)
+	page.bar:Set(page.childHeight or 0, page.viewHeight or 0, page.offset)
+end
+
+-- Its lines: begun again at each drawing, their texts taken from the page's own (none made anew once there).
+local function Begin(page)
+	page.items, page.used = {}, 0
+	for _, text in ipairs(page.texts) do text:Hide() end
+	page.sources:Hide()
+	for _, line in ipairs(page.lines) do line:Hide() end
+end
+
+local function Text(page, template, role)
+	page.used = page.used + 1
+	local text = page.texts[page.used]
+	if not text then
+		text = Skin.Text(page.child, "GameTooltipText", "text")
+		page.texts[page.used] = text
+	end
+	text:SetFontObject(Skin.FontFor(template))
+	local color = Skin.COLORS[role] or Skin.COLORS.text
+	text:SetTextColor(color[1], color[2], color[3])
+	text:SetJustifyH("LEFT")
+	if text.SetWordWrap then text:SetWordWrap(true) end
+	text:SetText("")
+	text:Show()
+	return text
+end
+
+local function Caps(page, words)
+	local text = Text(page, "GameFontNormalSmall", "kicker")
+	text:SetText(U.Upper(words))
+	page.items[#page.items + 1] = { kind = "caps", text = text }
+end
+
+local function Note(page, words, role)
+	if not words or words == "" then return end
+	local text = Text(page, "GameTooltipTextSmall", role or "muted")
+	text:SetText(words)
+	page.items[#page.items + 1] = { kind = "note", text = text }
+end
+
+-- A line: its words at the left (wrapped when narrow), its values in columns at the right ({ words, role }).
+local function Row(page, words, values)
+	local label = Text(page, "GameTooltipText", "label")
+	label:SetText(words)
+	local texts = {}
+	for index, value in ipairs(values) do
+		local text = Text(page, "GameTooltipText", value[2] or "text")
+		text:SetText(value[1] or "")
+		text:SetJustifyH("RIGHT")
+		if text.SetWordWrap then text:SetWordWrap(false) end
+		texts[index] = text
+	end
+	page.items[#page.items + 1] = { kind = "row", label = label, values = texts }
+end
+
+-- The columns' names (another player's, yours) over the values.
+local function Names(page, who)
+	if not who then return end
+	local r, g, b = U.ClassColor(who.class)
+	local them = Text(page, "GameFontNormalSmall", "label")
+	them:SetText(U.Upper(who.name or "?"))
+	if r then them:SetTextColor(r, g, b) end
+	local you = Text(page, "GameFontNormalSmall", "label")
+	you:SetText(U.Upper(L.COL_YOU))
+	for _, text in ipairs({ them, you }) do
+		text:SetJustifyH("RIGHT")
+		if text.SetWordWrap then text:SetWordWrap(false) end
+	end
+	local blank = Text(page, "GameFontNormalSmall", "label")
+	page.items[#page.items + 1] = { kind = "row", label = blank, values = { them, you } }
+end
+
+-- Where the gold comes from: a bar of its shares, their names under it.
+local function Sources(page, shares)
+	page.sources:Show()
+	local legend = {}
+	for index, share in ipairs(shares) do
+		local piece = page.sources.pieces[index]
+		piece:SetColorTexture(share.color[1], share.color[2], share.color[3], 0.9)
+		piece.share = share.share
+		local text = Text(page, "GameTooltipTextSmall", "soft")
+		text:SetText(("%s %d%%"):format(share.words, math.floor(share.share * 100 + 0.5)))
+		if text.SetWordWrap then text:SetWordWrap(false) end
+		text.swatch = share.color
+		legend[#legend + 1] = text
+	end
+	page.items[#page.items + 1] = { kind = "sources", legend = legend }
+end
+
+-- A talents' branch: its name and points, a bar of them, the talents taken deepest.
+local function Branch(page, branch, main)
+	local index = #page.items + 1
+	local name = Text(page, "GameTooltipText", main and "gold" or "text")
+	name:SetText(branch.name)
+	local points = Text(page, "GameTooltipText", main and "gold" or "text")
+	points:SetText(tostring(branch.points))
+	points:SetJustifyH("RIGHT")
+	local keys = Text(page, "GameTooltipTextSmall", "soft")
+	keys:SetText(table.concat(branch.keys, ", "))
+	local used = 0
+	for _, item in ipairs(page.items) do if item.kind == "branch" then used = used + 1 end end
+	local line = page.lines[used + 1]
+	if not line then
+		line = Skin.ProgressLine(page.child, 4)
+		page.lines[used + 1] = line
+	end
+	line:Show()
+	line:Set(branch.points / BRANCH_MOST)
+	page.items[index] = { kind = "branch", name = name, points = points, keys = keys, line = line }
+end
+
+-- Every line placed for the page's width: the values' columns as wide as their widest, the words the rest.
+local function Layout(page)
+	local width = math.max(60, (page.width or 300) - BAR_ROOM)
+	local child = page.child
+	local columns, valuesWidth = {}, 0
+	for _, item in ipairs(page.items) do
+		if item.kind == "row" then
+			for index, text in ipairs(item.values) do
+				columns[index] = math.max(columns[index] or VALUE_LEAST, math.ceil(U.Measure(text, "GetStringWidth", 40)))
+			end
+		end
+	end
+	for _, column in ipairs(columns) do valuesWidth = valuesWidth + column + GAP end
+	local y = 0
+	local function Place(text, x, wide)
+		text:ClearAllPoints()
+		text:SetPoint("TOPLEFT", child, "TOPLEFT", x, -y)
+		text:SetWidth(wide)
+		return math.max(ROW - 4, math.ceil(U.Measure(text, "GetStringHeight", 14)))
+	end
+	for index, item in ipairs(page.items) do
+		if item.kind == "caps" then
+			if index > 1 then y = y + 12 end
+			y = y + Place(item.text, 0, width) + 6
+		elseif item.kind == "note" then
+			if index > 1 then y = y + 6 end
+			y = y + Place(item.text, 0, width) + 6
+		elseif item.kind == "row" then
+			local high = Place(item.label, 0, math.max(40, width - valuesWidth))
+			local right = width
+			for column = #item.values, 1, -1 do
+				local text = item.values[column]
+				text:ClearAllPoints()
+				text:SetPoint("TOPRIGHT", child, "TOPLEFT", right, -y)
+				text:SetWidth(columns[column])
+				right = right - columns[column] - GAP
+			end
+			y = y + math.max(ROW, high) + 4
+		elseif item.kind == "sources" then
+			local bar = page.sources
+			y = y + 4
+			bar:ClearAllPoints()
+			bar:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+			bar:SetSize(width, SOURCE_HEIGHT)
+			local x = 0
+			for at, piece in ipairs(bar.pieces) do
+				local share = at <= #item.legend and piece.share or 0
+				piece:ClearAllPoints()
+				piece:SetPoint("TOPLEFT", bar, "TOPLEFT", x, 0)
+				piece:SetSize(math.max(0.001, width * share), SOURCE_HEIGHT)
+				piece:SetShown(share > 0)
+				x = x + width * share
+			end
+			y = y + SOURCE_HEIGHT + 8
+			-- (the names under it, side by side, wrapping)
+			local x2, lineHigh = 0, 0
+			for _, text in ipairs(item.legend) do
+				local wide = math.ceil(U.Measure(text, "GetStringWidth", 60))
+				if x2 > 0 and x2 + wide > width then x2, y = 0, y + lineHigh + 4 end
+				text:ClearAllPoints()
+				text:SetPoint("TOPLEFT", child, "TOPLEFT", x2, -y)
+				text:SetWidth(math.min(width, wide + 2))
+				lineHigh = math.max(lineHigh, math.ceil(U.Measure(text, "GetStringHeight", 12)))
+				x2 = x2 + wide + 16
+			end
+			y = y + lineHigh + 8
+		elseif item.kind == "branch" then
+			if index > 1 then y = y + 10 end
+			local pointsWide = math.max(30, math.ceil(U.Measure(item.points, "GetStringWidth", 20)))
+			local high = Place(item.name, 0, width - pointsWide - GAP)
+			item.points:ClearAllPoints()
+			item.points:SetPoint("TOPRIGHT", child, "TOPLEFT", width, -y)
+			item.points:SetWidth(pointsWide)
+			y = y + high + 4
+			item.line:ClearAllPoints()
+			item.line:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+			item.line:SetWidth(width)
+			y = y + 8
+			if item.keys:GetText() ~= "" then y = y + Place(item.keys, 0, width) + 2 end
+		end
+	end
+	child:SetSize(width, math.max(1, y))
+	page.childHeight = y
+	Scroll(page, page.offset or 0)
+end
+
+-- The page's size (PlaceSheet): its view between its search and its buttons, its lines laid again.
+local function Fit(page, width, height)
+	page.width = width
+	page.scroll:ClearAllPoints()
+	page.scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -(page.above or 0))
+	page.scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, page.below or 0)
+	page.viewHeight = math.max(1, height - (page.above or 0) - (page.below or 0))
+	if page.search then page.search:SetWidth(math.max(80, width - BAR_ROOM)) end
+	Layout(page)
+end
+
+local function MakeFlow(window, key)
+	local page = ns.SheetMakePage(window, key)
+	page.scroll = CreateFrame("ScrollFrame", nil, page)
+	page.scroll:EnableMouseWheel(true)
+	page.child = CreateFrame("Frame", nil, page.scroll)
+	page.child:SetSize(10, 10)
+	page.scroll:SetScrollChild(page.child)
+	page.offset = 0
+	page.bar = Skin.ScrollBar(page, function(offset) Scroll(page, offset) end)
+	page.bar:SetPoint("TOPRIGHT", page.scroll, "TOPRIGHT", 0, 0)
+	page.bar:SetPoint("BOTTOMRIGHT", page.scroll, "BOTTOMRIGHT", 0, 0)
+	page.scroll:SetScript("OnMouseWheel", function(_, delta) Scroll(page, page.offset - delta * WHEEL) end)
+	-- (a controller reaches it: its right stick scrolls it then)
+	page.scroll:EnableMouse(true)
+	page.scroll.padTip = true
+	page.texts, page.lines, page.items, page.used = {}, {}, {}, 0
+	page.sources = CreateFrame("Frame", nil, page.child)
+	page.sources.pieces = {}
+	for index = 1, #SOURCES do page.sources.pieces[index] = page.sources:CreateTexture(nil, "ARTWORK") end
+	page.sources:Hide()
+	page.Fit = Fit
+	return page
+end
+
+local function Foot(page, onClick)
+	page.below = FOOT
+	page.button = Skin.SmallButton(page, "", onClick)
+	page.button:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 0)
+	return page.button
+end
+
+-- A few words at the window's foot (a refusal), gone after a while.
+local function Say(window, words)
+	if not window.said then return end
+	window.saidAt = (window.saidAt or 0) + 1
+	local mine = window.saidAt
+	window.said:SetText(Skin.Colorize(words, "bad"))
+	window.said:Show()
+	C_Timer.After(6, function() if window.saidAt == mine then window.said:SetText("") end end)
+end
+
+-- The pages ---------------------------------------------------------------------------------------------------------
+
+-- The characteristics of another player: those of their pieces added up, beside yours.
+local function Sum(gear)
+	local out = {}
+	for slot = 1, 19 do
+		local link = gear and gear[slot]
+		if link then
+			for key, value in pairs(U.ItemStats(link)) do
+				value = Clean(value)
+				if type(value) == "number" then out[key] = (out[key] or 0) + value end
+			end
+		end
+	end
+	return out
+end
+
+local function DrawCompared(page, who)
+	Begin(page)
+	Note(page, L.STATS_NOTE_THEM)
+	Names(page, who)
+	local theirs, mine = Sum(who.gear), Sum(U.WornLinks("player"))
+	local keys, seen = {}, {}
+	for _, key in ipairs(FIRST_STATS) do
+		if (theirs[key] or mine[key]) and Clean(rawget(_G, key)) then keys[#keys + 1], seen[key] = key, true end
+	end
+	local rest = {}
+	for _, list in ipairs({ theirs, mine }) do
+		for key in pairs(list) do
+			if not seen[key] and type(rawget(_G, key)) == "string" then rest[#rest + 1], seen[key] = key, true end
+		end
+	end
+	table.sort(rest, function(a, b) return rawget(_G, a) < rawget(_G, b) end)
+	for _, key in ipairs(rest) do keys[#keys + 1] = key end
+	local function Shown(value, key)
+		if not value or value == 0 then return "0" end
+		return (key == "RESISTANCE0_NAME" and "" or "+") .. Big(value)
+	end
+	for _, key in ipairs(keys) do Row(page, rawget(_G, key), { { Shown(theirs[key], key) }, { Shown(mine[key], key) } }) end
+	if not keys[1] then Note(page, L.STATS_NONE) end
+	Layout(page)
+end
+
+-- The two figures of a statistic (theirs, yours), the greater in gold; yours alone on your own sheet.
+local function Pair(who, id)
+	local mine, mineValue = Figure(Mine(id))
+	if not who then return { { mine } } end
+	local theirs, theirsValue = Figure(Theirs(who, id))
+	if not who.stats then theirs = who.state == "waiting" and "..." or "--" end
+	local higher = theirsValue and mineValue and theirsValue ~= mineValue
+	return { { theirs, higher and theirsValue > mineValue and "gold" or "text" }, { mine, higher and mineValue > theirsValue and "gold" or "text" } }
+end
+
+local function DrawWealth(page, who)
+	Begin(page)
+	if who then Note(page, StateWords(who), "soft") end
+	Names(page, who)
+	for _, group in ipairs(WEALTH) do
+		Caps(page, L[group.words])
+		for _, id in ipairs(group.ids) do
+			local name = StatName(id)
+			if name then Row(page, name, Pair(who, id)) end
+		end
+		-- (your gold on you now: yours only, the game gives no one else's)
+		if not who and group.words == "WEALTH_FORTUNE" then Row(page, L.WEALTH_ON_YOU, { { U.Coins(Clean(Safe(GetMoney)) or 0) } }) end
+	end
+	-- Where the gold comes from, for the player the page is about.
+	local shares, total = {}, 0
+	for _, source in ipairs(SOURCES) do
+		local _, value = Figure(who and Theirs(who, source.id) or (not who and Mine(source.id)) or nil)
+		value = value or 0
+		shares[#shares + 1] = { words = L[source.words], color = source.color, value = value }
+		total = total + value
+	end
+	if total > 0 then
+		Caps(page, who and L.WEALTH_SOURCES_THEM or L.WEALTH_SOURCES_YOU)
+		local first
+		for _, share in ipairs(shares) do
+			share.share = share.value / total
+			if not first or share.share > first.share then first = share end
+		end
+		Sources(page, shares)
+		Note(page, (who and L.WEALTH_MAIN_THEM or L.WEALTH_MAIN_YOU):format(first.words, math.floor(first.share * 100 + 0.5)), "soft")
+	end
+	Note(page, who and L.WEALTH_NOTE_THEM or L.WEALTH_NOTE_YOU)
+	Layout(page)
+end
+
+local function DrawRecords(page, who)
+	Begin(page)
+	if who then Note(page, StateWords(who), "soft") end
+	Names(page, who)
+	local filter = page.search and strtrim(page.search:GetText() or ""):lower() or ""
+	local shown = 0
+	for _, id in ipairs(RECORDS) do
+		local name = StatName(id)
+		if name and (filter == "" or name:lower():find(filter, 1, true)) then
+			Row(page, name, Pair(who, id))
+			shown = shown + 1
+		end
+	end
+	if shown == 0 then Note(page, L.RECORDS_NONE) end
+	Layout(page)
+end
+
+local function DrawTalents(page, who)
+	Begin(page)
+	local unit = who and who.unit or "player"
+	local talents = who and who.talents or (not who and W.UnitTalents and W.UnitTalents("player")) or nil
+	if talents then
+		local main
+		for index, branch in ipairs(talents) do
+			if branch.points > 0 and (not main or branch.points > talents[main].points) then main = index end
+		end
+		for index, branch in ipairs(talents) do Branch(page, branch, index == main) end
+	else
+		Note(page, L.TALENTS_NONE)
+	end
+	-- Your calculator (Wanderer Training): theirs copied into it when of your class, yours shown.
+	local training = rawget(_G, "WandererTraining")
+	local button = page.button
+	if who then
+		local can = training and training.CanCopy and who.unit and talents and Clean(Safe(UnitGUID, who.unit)) == who.guid and training.CanCopy(who.unit)
+		button:SetLabel(L.TALENTS_COPY)
+		button:SetShown(can and true or false)
+	else
+		button:SetLabel(L.TALENTS_OPEN)
+		button:SetShown(training ~= nil and training.OpenTalents ~= nil)
+	end
+	page.unit = unit
+	Layout(page)
+end
+
+-- The pages of the window (window.inspect: the inspection's, with the characteristics of their pieces).
+function ns.ProfilePages(window)
+	if window.inspect then MakeFlow(window, "stats").Draw = DrawCompared end
+	local talents = MakeFlow(window, "talents")
+	talents.Draw = DrawTalents
+	local copy = Foot(talents, function()
+		local training = rawget(_G, "WandererTraining")
+		if not training then return end
+		if window.other then
+			if not (window.other.unit and training.CopyTalents(window.other.unit)) then Say(window, L.TALENTS_COPY_FAILED) end
+		else
+			training.OpenTalents()
+		end
+	end)
+	Skin.Tooltip(copy, function() return window.other and L.TALENTS_COPY_DESC or L.TALENTS_OPEN_DESC end, "ANCHOR_TOP")
+	MakeFlow(window, "wealth").Draw = DrawWealth
+	local records = MakeFlow(window, "records")
+	records.Draw = DrawRecords
+	records.above = SEARCH
+	records.search = Skin.CreateInput(records, nil, 40, { hint = L.RECORDS_SEARCH, onChange = function() if records:IsShown() then DrawRecords(records, window.other) end end })
+	records.search:SetPoint("TOPLEFT", records, "TOPLEFT", 0, 0)
+	-- (yours: every statistic of the game, the drawer's page beside the sheet)
+	if not window.inspect then
+		Foot(records, function() if ns.SideToggle then ns.SideToggle("stats") end end):SetLabel(L.RECORDS_ALL)
+	end
+end
+
+-- The page shown drawn again (its figures read anew).
+function ns.ProfileDraw(window)
+	for _, page in pairs(window.sidePages) do
+		if page.Draw and page:IsShown() then page:Draw(window.other) end
+	end
+end
