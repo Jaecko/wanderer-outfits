@@ -232,9 +232,9 @@ end
 -- The whole tree, read only, as the game's talent window draws it: over each branch its icon, name and points (the
 -- main one large, in gold), then its talents, those taken in colour with their rank, the others grey. Under the mouse:
 -- the talent's own tooltip.
-local function TreeView(page)
-	if page.tree then return page.tree end
-	local tree = CreateFrame("Frame", nil, page.child)
+local function TreeView(holder, parent)
+	if holder.tree then return holder.tree end
+	local tree = CreateFrame("Frame", nil, parent or holder.child)
 	tree.heads, tree.buttons = {}, {}
 	for index = 1, 3 do
 		local head = CreateFrame("Frame", nil, tree)
@@ -245,11 +245,11 @@ local function TreeView(page)
 		head.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 		head.edges = Skin.Edges(head.square, 1, 1, 1, 0.2)
 		head.name = Skin.Text(head, "GameTooltipText", "text")
-		head.points = Skin.Text(head, "GameTooltipText", "text")
+		head.count = Skin.Text(head, "GameTooltipText", "text")
 		if head.name.SetWordWrap then head.name:SetWordWrap(false) end
 		tree.heads[index] = head
 	end
-	page.tree = tree
+	holder.tree = tree
 	return tree
 end
 
@@ -264,16 +264,20 @@ local function TreeButton(tree, index)
 	button.rank = Skin.CreateText(button, "NumberFontNormalSmall")
 	button.rank:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 4, -4)
 	button:SetScript("OnEnter", function(self)
-		if self.node and self.node.spell and Skin.ShowGameTip then Skin.ShowGameTip(self, { spell = self.node.spell }, "ANCHOR_RIGHT") end
+		-- (the words of the rank taken, as the game's talent window says them; none taken: its first rank)
+		local node = self.node
+		if node and (node.entry or node.spell) and Skin.ShowGameTip then
+			Skin.ShowGameTip(self, { trait = node.entry, rank = math.max(1, node.ranks or 0), spell = node.spell }, "ANCHOR_RIGHT")
+		end
 	end)
 	button:SetScript("OnLeave", function(self) Skin.HideTip(self) end)
 	tree.buttons[index] = button
 	return button
 end
 
-local function Tree(page, data)
-	local tree = TreeView(page)
-	tree.data = data
+-- headsOnly: the branches alone, one under the other (the sheet's narrow page, the whole tree beside it).
+local function FillTree(tree, data, headsOnly)
+	tree.data, tree.headsOnly = data, headsOnly
 	local gold, muted = Skin.COLORS.gold, Skin.COLORS.muted
 	for index = 1, 3 do
 		local head, main, points = tree.heads[index], index == data.main, data.points[index] or 0
@@ -283,11 +287,11 @@ local function Tree(page, data)
 		if main then head.edges.Color(gold[1], gold[2], gold[3], 0.95) else head.edges.Color(1, 1, 1, 0.2) end
 		head.name:SetFontObject(Skin.FontFor(main and "GameTooltipHeaderText" or "GameTooltipText"))
 		head.name:SetText(data.names[index] or tostring(index))
-		head.points:SetFontObject(Skin.FontFor(main and "GameTooltipHeaderText" or "GameTooltipText"))
-		head.points:SetText(tostring(points))
+		head.count:SetFontObject(Skin.FontFor(main and "GameTooltipHeaderText" or "GameTooltipText"))
+		head.count:SetText(tostring(points))
 		local c = main and gold or (points > 0 and Skin.COLORS.text or muted)
 		head.name:SetTextColor(c[1], c[2], c[3])
-		head.points:SetTextColor(c[1], c[2], c[3])
+		head.count:SetTextColor(c[1], c[2], c[3])
 		head:Show()
 	end
 	for index, node in ipairs(data.nodes) do
@@ -300,10 +304,15 @@ local function Tree(page, data)
 		if have > 0 then button.edges.Color(gold[1], gold[2], gold[3], 0.9) else button.edges.Color(1, 1, 1, 0.12) end
 		button.rank:SetText(have > 0 and (have .. "/" .. (node.most or have)) or "")
 		button.rank:SetTextColor(gold[1], gold[2], gold[3])
-		button:Show()
+		button:SetShown(not headsOnly)
 	end
 	for index = #data.nodes + 1, #tree.buttons do tree.buttons[index]:Hide() end
 	tree:Show()
+end
+
+local function Tree(page, data)
+	local tree = TreeView(page)
+	FillTree(tree, data, true)
 	page.items[#page.items + 1] = { kind = "tree", tree = tree }
 end
 
@@ -320,6 +329,30 @@ local function PlaceTree(tree, child, y, width)
 	local left = { 0 }
 	for branch = 2, 3 do left[branch] = left[branch - 1] + columns[branch - 1] * step + TREE_GAP end
 	local headHigh = HEAD_MAIN + 6
+	-- (the branches alone: one under the other, as wide as the page, the main one first)
+	if tree.headsOnly then
+		local y0, order = 0, { data.main }
+		for branch = 1, 3 do if branch ~= data.main then order[#order + 1] = branch end end
+		for _, branch in ipairs(order) do
+			local head, size = tree.heads[branch], branch == data.main and HEAD_MAIN or HEAD_OTHER
+			head:ClearAllPoints()
+			head:SetPoint("TOPLEFT", tree, "TOPLEFT", 0, -y0)
+			head:SetSize(width, size + 4)
+			head.square:ClearAllPoints()
+			head.square:SetPoint("LEFT", head, "LEFT", 0, 0)
+			head.square:SetSize(size, size)
+			head.name:ClearAllPoints()
+			head.name:SetPoint("LEFT", head.square, "RIGHT", 10, 0)
+			head.name:SetWidth(math.max(20, width - size - 70))
+			head.count:ClearAllPoints()
+			head.count:SetPoint("RIGHT", head, "RIGHT", 0, 0)
+			y0 = y0 + size + 12
+		end
+		tree:ClearAllPoints()
+		tree:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+		tree:SetSize(width, y0)
+		return y0
+	end
 	for branch = 1, 3 do
 		local head, size = tree.heads[branch], branch == data.main and HEAD_MAIN or HEAD_OTHER
 		local wide = math.max(40, columns[branch] * step + TREE_GAP - 8)
@@ -332,14 +365,20 @@ local function PlaceTree(tree, child, y, width)
 		head.name:ClearAllPoints()
 		head.name:SetPoint("BOTTOMLEFT", head.square, "RIGHT", 6, 1)
 		head.name:SetWidth(math.max(20, wide - size - 6))
-		head.points:ClearAllPoints()
-		head.points:SetPoint("TOPLEFT", head.square, "RIGHT", 6, -1)
+		head.count:ClearAllPoints()
+		head.count:SetPoint("TOPLEFT", head.square, "RIGHT", 6, -1)
 	end
 	local top = headHigh + 8
 	for _, button in ipairs(tree.buttons) do
 		local node = button:IsShown() and button.node
 		if node then
 			button:SetSize(cell, cell)
+			-- (its rank on the corner, as the game draws it, when the squares stand apart enough; else inside it)
+			local apart = step - cell >= 10
+			button.rank:ClearAllPoints()
+			button.rank:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", apart and 4 or -1, apart and -4 or 1)
+			-- (squares too small for their rank: the colour says it is taken, its tooltip says how far)
+			button.rank:SetShown(cell >= 26 and button.rank:GetText() ~= "")
 			button:ClearAllPoints()
 			button:SetPoint("TOPLEFT", tree, "TOPLEFT", left[node.branch] + (node.column - 1) * step, -(top + (node.tier - 1) * step))
 		end
@@ -350,6 +389,34 @@ local function PlaceTree(tree, child, y, width)
 	tree:SetSize(width, high)
 	return high
 end
+
+-- The whole tree in its own window beside the sheet (the window maker's "sheet": beside its owner, as tall as it), at
+-- the size of the game's talent window: opened with the Talents page, closed with it. The page keeps the branches.
+local big
+local function BigTree()
+	if big then return big end
+	-- (at first as wide as the tree at the game's size: three branches of four columns; then as you leave it)
+	big = Skin.Window({ kind = "sheet", name = "WandererOutfitsTalentTree", title = L.TAB_TALENTS, key = "outfitsTalentTree",
+		width = 12 * TREE_STEP_MOST + 2 * TREE_GAP + 40, height = 520, minWidth = 460, minHeight = 380, maxWidth = 1100, maxHeight = 1000,
+		Build = function(self)
+			self.view = CreateFrame("Frame", nil, self)
+			self.view:SetPoint("TOPLEFT", self, "TOPLEFT", self.margin, -self.bodyTop)
+			self.view:SetSize(10, 10)
+			TreeView(self, self.view)
+		end,
+		Layout = function(self, width)
+			if self.tree and self.tree.data then PlaceTree(self.tree, self.view, 0, width - self.margin * 2) end
+		end })
+	return big
+end
+local function ShowBigTree(page, data, name)
+	local window = BigTree()
+	FillTree(window.tree, data, false)
+	if window.title then window.title:SetText(name and L.TALENTS_OF:format(name) or L.TAB_TALENTS) end
+	window:Open(page:GetParent())
+	window:Layout(window:GetWidth(), window:GetHeight())
+end
+ns.TalentTreeWindow = function() return big end -- (tests)
 
 -- Every line placed for the page's width: the values' columns as wide as their widest, the words the rest.
 local function Layout(page)
@@ -605,6 +672,7 @@ local function DrawTalents(page, who)
 	local data = who and who.tree or (not who and W.UnitTalentTree and W.UnitTalentTree("player")) or nil
 	if data then
 		Tree(page, data)
+		if page:IsVisible() then ShowBigTree(page, data, who and who.name) end
 	elseif talents then
 		local main
 		for index, branch in ipairs(talents) do
@@ -634,6 +702,8 @@ function ns.ProfilePages(window)
 	if window.inspect then MakeFlow(window, "stats").Draw = DrawCompared end
 	local talents = MakeFlow(window, "talents")
 	talents.Draw = DrawTalents
+	-- (another page, or the sheet closed: the tree beside it goes)
+	talents:HookScript("OnHide", function() if big and big:IsShown() then big:Hide() end end)
 	local copy = Foot(talents, function()
 		local training = rawget(_G, "WandererTraining")
 		if not training then return end

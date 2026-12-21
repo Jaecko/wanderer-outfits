@@ -324,4 +324,5 @@ ns.LOCALES.frFR = {
 	INSPECT_LINK_DESC = "La fiche de Wanderer pour cette inspection.",
 	INSPECT_OPTION = "Inspecter avec la fiche de Wanderer",
 	INSPECT_OPTION_DESC = "Inspecter un joueur ouvre la fiche de Wanderer à la place de la fenêtre du jeu : ses pièces autour de lui, ses talents, sa richesse et ses statistiques face aux vôtres. Rien n'est gardé une fois la fiche fermée. La fenêtre du jeu reste à un clic.",
+	TALENTS_OF = "Talents de %s",
 }

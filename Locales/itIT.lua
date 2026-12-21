@@ -324,4 +324,5 @@ ns.LOCALES.itIT = {
 	INSPECT_LINK_DESC = "La scheda di Wanderer per questa ispezione.",
 	INSPECT_OPTION = "Ispeziona con la scheda di Wanderer",
 	INSPECT_OPTION_DESC = "Ispezionare un giocatore apre la scheda di Wanderer al posto della finestra del gioco: i suoi pezzi intorno, i suoi talenti, la sua ricchezza e le sue statistiche accanto alle tue. Nulla viene conservato alla chiusura. La finestra del gioco resta a un clic.",
+	TALENTS_OF = "Talenti di %s",
 }

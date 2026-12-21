@@ -324,4 +324,5 @@ ns.LOCALES.zhTW = {
 	INSPECT_LINK_DESC = "用於此次觀察的 Wanderer 面板。",
 	INSPECT_OPTION = "用 Wanderer 面板觀察",
 	INSPECT_OPTION_DESC = "觀察玩家時開啟 Wanderer 面板代替遊戲視窗：其裝備環繞周圍，其天賦、財富和統計與你的並列。關閉後不保留任何內容。遊戲視窗一鍵可回。",
+	TALENTS_OF = "%s的天賦",
 }

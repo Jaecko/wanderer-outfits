@@ -324,4 +324,5 @@ ns.LOCALES.deDE = {
 	INSPECT_LINK_DESC = "Wanderers Bogen für diese Betrachtung.",
 	INSPECT_OPTION = "Mit Wanderers Bogen betrachten",
 	INSPECT_OPTION_DESC = "Einen Spieler zu betrachten öffnet Wanderers Bogen statt des Spielfensters: seine Teile um ihn herum, seine Talente, sein Reichtum und seine Statistiken neben deinen. Nichts wird behalten, sobald er geschlossen ist. Das Spielfenster bleibt einen Klick entfernt.",
+	TALENTS_OF = "Talente von %s",
 }

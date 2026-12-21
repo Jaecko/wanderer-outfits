@@ -324,4 +324,5 @@ ns.LOCALES.esES = {
 	INSPECT_LINK_DESC = "La ficha de Wanderer para esta inspección.",
 	INSPECT_OPTION = "Inspeccionar con la ficha de Wanderer",
 	INSPECT_OPTION_DESC = "Inspeccionar a un jugador abre la ficha de Wanderer en lugar de la ventana del juego: sus piezas alrededor, sus talentos, su riqueza y sus estadísticas frente a las tuyas. Nada se guarda al cerrarla. La ventana del juego queda a un clic.",
+	TALENTS_OF = "Talentos de %s",
 }
