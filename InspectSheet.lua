@@ -103,6 +103,80 @@ local function Read(complete)
 	who.spec = Spec(who)
 end
 
+-- What the game says of an inspected player's talents, as facts (WandererOutfitsDB.talentsTrace, when none could be
+-- read: what to look at, never guessed twice).
+local function Kind(value)
+	if U.IsSecret and U.IsSecret(value) then return "secret" end
+	if type(value) == "number" or type(value) == "boolean" then return tostring(value) end
+	return type(value)
+end
+local function TalentFacts(unit)
+	local facts = { unit = tostring(unit), here = Here(), time = GetTime() }
+	local frame = rawget(_G, "InspectFrame")
+	facts.gameShown = frame and frame:IsShown() or false
+	facts.gameUnit = frame and tostring(frame.unit) or "none"
+	facts.canInspect = Kind(Safe(API("CanInspect"), unit))
+	facts.spec = Kind(Safe(API("GetInspectSpecialization"), unit))
+	local consts = Constants and Constants.TraitConsts
+	local configID = consts and consts.INSPECT_TRAIT_CONFIG_ID
+	facts.configID = Kind(configID)
+	local traits = C_Traits
+	if not (traits and configID) then return facts end
+	local ok, config = pcall(traits.GetConfigInfo, configID)
+	facts.config = ok and Kind(config) or "error"
+	local treeID = type(config) == "table" and type(config.treeIDs) == "table" and config.treeIDs[1]
+	facts.trees = type(config) == "table" and type(config.treeIDs) == "table" and #config.treeIDs or -1
+	facts.tree = Kind(treeID)
+	if traits.GenerateInspectImportString then
+		local okText, text = pcall(traits.GenerateInspectImportString, unit)
+		facts.importString = not okText and "error" or (type(text) == "string" and #text) or Kind(text)
+	end
+	if type(treeID) ~= "number" then return facts end
+	local okNodes, nodes = pcall(traits.GetTreeNodes, treeID)
+	nodes = okNodes and type(nodes) == "table" and nodes or {}
+	facts.nodes, facts.visible, facts.ranks, facts.samples = #nodes, 0, 0, {}
+	for _, nodeID in ipairs(nodes) do
+		local okNode, node = pcall(traits.GetNodeInfo, configID, nodeID)
+		if okNode and type(node) == "table" then
+			if node.isVisible ~= false then facts.visible = facts.visible + 1 end
+			local ranks = Clean(node.ranksPurchased) or Clean(node.currentRank)
+			if type(ranks) == "number" then facts.ranks = facts.ranks + ranks end
+			if #facts.samples < 4 and node.isVisible ~= false then
+				facts.samples[#facts.samples + 1] = ("%s posX=%s purchased=%s current=%s max=%s"):format(tostring(nodeID),
+					Kind(node.posX), Kind(node.ranksPurchased), Kind(node.currentRank), Kind(node.maxRanks))
+			end
+		end
+	end
+	return facts
+end
+local function Trace(entry)
+	if type(WandererOutfitsDB) ~= "table" then return end
+	local list = type(WandererOutfitsDB.talentsTrace) == "table" and WandererOutfitsDB.talentsTrace or {}
+	table.insert(list, 1, entry)
+	while #list > 5 do table.remove(list) end
+	WandererOutfitsDB.talentsTrace = list
+end
+
+-- Their talents may come a moment after the game's answer: read again a few times while they are in sight; none at
+-- all: the facts kept (WandererOutfitsDB.talentsTrace).
+local TALENT_TRIES = { 0.5, 1, 2, 4 }
+local function ReadTalentsLater(mine, try, first)
+	try = try or 1
+	first = first or TalentFacts(mine.unit)
+	C_Timer.After(TALENT_TRIES[try], function()
+		if who ~= mine or mine.talents or not Here() then return end
+		mine.talents = W.UnitTalents(mine.unit)
+		if mine.talents then
+			if drawSoon then drawSoon() end
+		elseif TALENT_TRIES[try + 1] then
+			ReadTalentsLater(mine, try + 1, first)
+		else
+			Trace({ when = date and date("%Y-%m-%d %H:%M:%S") or "", class = mine.class, level = mine.level,
+				atReady = first, atEnd = TalentFacts(mine.unit) })
+		end
+	end)
+end
+
 -- Their statistics, through the game's comparison (Wanderer's one question at a time): asked once per sheet, again after
 -- a fight or when they come back in reach.
 local function Ask()
@@ -209,6 +283,7 @@ local function OnEvent(_, event, arg)
 	if event == "INSPECT_READY" then
 		if Clean(arg) ~= who.guid then return end
 		Read(true)
+		if not who.talents then ReadTalentsLater(who) end
 		Ask()
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		if who.state == "fight" then Ask() end
