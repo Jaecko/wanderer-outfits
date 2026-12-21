@@ -32,8 +32,24 @@ local function On()
 end
 
 -- The unit still the player read (a target changed, a group left: no more).
+-- In sight: their unit still them; else found again by their GUID (target, mouse, group, nameplates), the unit kept.
 local function Here()
-	return who ~= nil and who.unit ~= nil and Clean(Safe(UnitGUID, who.unit)) == who.guid
+	if not (who and who.guid) then return false end
+	if who.unit and Clean(Safe(UnitGUID, who.unit)) == who.guid then return true end
+	local unit = U.UnitOf and U.UnitOf(who.guid)
+	if unit then who.unit = unit return true end
+	return false
+end
+
+-- What the inspection did, kept in the saved data (WandererOutfitsDB.inspectTrace, the last 60 lines): read outside
+-- the game when a sheet stays empty.
+local function Log(text, ...)
+	if type(WandererOutfitsDB) ~= "table" then return end
+	local trace = type(WandererOutfitsDB.inspectTrace) == "table" and WandererOutfitsDB.inspectTrace or {}
+	WandererOutfitsDB.inspectTrace = trace
+	local ok, line = pcall(string.format, text, ...)
+	trace[#trace + 1] = (date and date("%H:%M:%S ") or "") .. (ok and line or text)
+	while #trace > 60 do table.remove(trace, 1) end
 end
 
 local function InReach()
@@ -97,6 +113,8 @@ local function Read(complete)
 	if complete or next(gear) then who.gear = gear end
 	if complete then
 		who.talents = W.UnitTalents(who.unit) or who.talents
+		-- (their whole tree, drawn on the Talents page; read now, while the game's answer is theirs)
+		who.tree = W.UnitTalentTree and W.UnitTalentTree(who.unit) or who.tree
 		who.readAt = GetTime()
 	end
 	who.itemLevel = ItemLevel(who)
@@ -166,6 +184,7 @@ local function ReadTalentsLater(mine, try, first)
 	C_Timer.After(TALENT_TRIES[try], function()
 		if who ~= mine or mine.talents or not Here() then return end
 		mine.talents = W.UnitTalents(mine.unit)
+		if mine.talents and W.UnitTalentTree then mine.tree = W.UnitTalentTree(mine.unit) end
 		if mine.talents then
 			if drawSoon then drawSoon() end
 		elseif TALENT_TRIES[try + 1] then
@@ -281,7 +300,10 @@ local EVENTS = { "INSPECT_READY", "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLE
 local function OnEvent(_, event, arg)
 	if not who then return end
 	if event == "INSPECT_READY" then
-		if Clean(arg) ~= who.guid then return end
+		local guid = Clean(arg)
+		Log("ready %s (ours %s, read %s)", tostring(guid or (arg ~= nil and "secret" or "nil")), tostring(who.guid), tostring(who.readAt ~= nil))
+		-- (the game hiding whose answer it is: ours when we asked and they are in sight)
+		if guid ~= who.guid and not (guid == nil and who.askedAt and Here()) then return end
 		Read(true)
 		if not who.talents then ReadTalentsLater(who) end
 		Ask()
@@ -292,8 +314,16 @@ local function OnEvent(_, event, arg)
 end
 
 -- Each second: how fresh the reading is; their statistics asked again once they are back in reach, or the fight over.
+local ASK_AGAIN, ASK_MOST = 3, 3 -- seconds without the game's answer before asking again; how many times
 local function Tick()
 	if not (window and window:IsShown() and who) then return end
+	-- (no answer from the game yet, they in reach: asked again, a few times)
+	if not who.readAt and GetTime() - (who.askedAt or who.openedAt or GetTime()) >= ASK_AGAIN and (who.asks or 0) < ASK_MOST
+		and not InCombatLockdown() and InReach() and Clean(Safe(API("CanInspect"), who.unit)) then
+		who.asks, who.askedAt = (who.asks or 0) + 1, GetTime()
+		Log("asked again (%d) %s as %s", who.asks, tostring(who.guid), tostring(who.unit))
+		Safe(API("NotifyInspect"), who.unit)
+	end
 	if (who.state == "far" or who.state == "gone") and InReach() and not InCombatLockdown() then Ask() end
 	if not Here() and not window.model.dressed then DrawModel() end
 	DrawBand()
@@ -372,7 +402,8 @@ local function Open(unit)
 	if not guid then return end
 	if not window then Create() end
 	if not who or who.guid ~= guid then
-		who = { unit = unit, guid = guid, state = "waiting" }
+		who = { unit = unit, guid = guid, state = "waiting", openedAt = GetTime(), askedAt = GetTime() }
+		Log("open %s as %s", tostring(guid), tostring(unit))
 	else
 		who.unit = unit
 	end

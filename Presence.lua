@@ -273,6 +273,7 @@ local function InitWithoutBags()
 		local names = Pieces()[id]
 		if not names then return false end
 		local c = Skin.COLORS.label
+		if U.TooltipBlock then U.TooltipBlock(tooltip) end
 		tooltip:AddLine(L.IN_OUTFITS:format(table.concat(names, ", ")), c[1], c[2], c[3], true)
 		return true
 	end)
