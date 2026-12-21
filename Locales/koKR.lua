@@ -325,4 +325,7 @@ ns.LOCALES.koKR = {
 	INSPECT_OPTION = "Wanderer 시트로 살펴보기",
 	INSPECT_OPTION_DESC = "플레이어를 살펴보면 게임 창 대신 Wanderer 시트가 열립니다: 그의 장비, 특성, 재산과 통계를 내 것과 나란히. 닫으면 아무것도 남지 않습니다. 게임 창은 클릭 한 번이면 됩니다.",
 	TALENTS_OF = "%s의 특성",
+	LOADING_GEAR = "장비를 읽는 중",
+	LOADING_STATS = "통계를 읽는 중",
+	LOADING_TALENTS = "특성을 읽는 중",
 }

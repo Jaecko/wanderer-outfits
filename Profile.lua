@@ -121,7 +121,7 @@ end
 
 -- Its lines: begun again at each drawing, their texts taken from the page's own (none made anew once there).
 local function Begin(page)
-	page.items, page.used = {}, 0
+	page.items, page.used, page.wantLoading = {}, 0, nil
 	if page.tree then page.tree:Hide() end
 	for _, text in ipairs(page.texts) do text:Hide() end
 	page.sources:Hide()
@@ -150,6 +150,9 @@ local function Caps(page, words)
 	text:SetText(U.Upper(words))
 	page.items[#page.items + 1] = { kind = "caps", text = text }
 end
+
+-- What the page waits for (the game's answer still on its way): the kit's loading screen in its place, shown by Layout.
+local function Loading(page, words) page.wantLoading = words end
 
 local function Note(page, words, role)
 	if not words or words == "" then return end
@@ -504,6 +507,9 @@ local function Layout(page)
 	end
 	child:SetSize(width, math.max(1, y))
 	page.childHeight = y
+	if page.loading then
+		if page.wantLoading then page.loading:Start(page.wantLoading) else page.loading:Stop() end
+	end
 	Scroll(page, page.offset or 0)
 end
 
@@ -538,6 +544,9 @@ local function MakeFlow(window, key)
 	page.sources.pieces = {}
 	for index = 1, #SOURCES do page.sources.pieces[index] = page.sources:CreateTexture(nil, "ARTWORK") end
 	page.sources:Hide()
+	page.loading = Skin.Loading(page)
+	page.loading:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -70)
+	page.loading:SetPoint("TOPRIGHT", page, "TOPRIGHT", -10, -70)
 	page.Fit = Fit
 	return page
 end
@@ -578,6 +587,11 @@ end
 
 local function DrawCompared(page, who)
 	Begin(page)
+	-- (their pieces not read yet: the game's answer on its way)
+	if who and not who.readAt then
+		Loading(page, L.LOADING_GEAR)
+		return Layout(page)
+	end
 	Note(page, L.STATS_NOTE_THEM)
 	Names(page, who)
 	local theirs, mine = Sum(who.gear), Sum(U.WornLinks("player"))
@@ -614,6 +628,10 @@ end
 
 local function DrawWealth(page, who)
 	Begin(page)
+	if who and not who.stats and who.state == "waiting" then
+		Loading(page, L.LOADING_STATS)
+		return Layout(page)
+	end
 	if who then Note(page, StateWords(who), "soft") end
 	Names(page, who)
 	for _, group in ipairs(WEALTH) do
@@ -649,6 +667,10 @@ end
 
 local function DrawRecords(page, who)
 	Begin(page)
+	if who and not who.stats and who.state == "waiting" then
+		Loading(page, L.LOADING_STATS)
+		return Layout(page)
+	end
 	if who then Note(page, StateWords(who), "soft") end
 	Names(page, who)
 	local filter = page.search and strtrim(page.search:GetText() or ""):lower() or ""
@@ -679,6 +701,9 @@ local function DrawTalents(page, who)
 			if branch.points > 0 and (not main or branch.points > talents[main].points) then main = index end
 		end
 		for index, branch in ipairs(talents) do Branch(page, branch, index == main) end
+	elseif who and (not who.readAt or who.talentsPending) then
+		-- (the game's answer, or their talents after it, still on their way: said, never "none" too soon)
+		Loading(page, L.LOADING_TALENTS)
 	else
 		Note(page, L.TALENTS_NONE)
 	end

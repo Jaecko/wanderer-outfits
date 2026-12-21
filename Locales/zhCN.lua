@@ -325,4 +325,7 @@ ns.LOCALES.zhCN = {
 	INSPECT_OPTION = "用 Wanderer 面板观察",
 	INSPECT_OPTION_DESC = "观察玩家时打开 Wanderer 面板代替游戏窗口：其装备环绕周围，其天赋、财富和统计与你的并列。关闭后不保留任何内容。游戏窗口一键可回。",
 	TALENTS_OF = "%s的天赋",
+	LOADING_GEAR = "正在读取装备",
+	LOADING_STATS = "正在读取统计",
+	LOADING_TALENTS = "正在读取天赋",
 }

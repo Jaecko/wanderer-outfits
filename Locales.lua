@@ -329,6 +329,9 @@ local LOCALES = {
 		INSPECT_OPTION = "Inspect with Wanderer's sheet",
 		INSPECT_OPTION_DESC = "Inspecting a player opens Wanderer's sheet in place of the game's window: their pieces around them, their talents, their wealth and statistics beside yours. Nothing is kept once it closes. The game's window stays a click away.",
 		TALENTS_OF = "Talents of %s",
+		LOADING_GEAR = "Reading their gear",
+		LOADING_STATS = "Reading their statistics",
+		LOADING_TALENTS = "Reading their talents",
 	},
 }
 ns.LOCALES = LOCALES

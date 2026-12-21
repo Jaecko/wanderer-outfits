@@ -113,6 +113,8 @@ local function Read(complete)
 	if complete or next(gear) then who.gear = gear end
 	if complete then
 		who.talents = W.UnitTalents(who.unit) or who.talents
+		-- (none yet: read again a few times, the page waiting meanwhile)
+		who.talentsPending = not who.talents or nil
 		-- (their whole tree, drawn on the Talents page; read now, while the game's answer is theirs)
 		who.tree = W.UnitTalentTree and W.UnitTalentTree(who.unit) or who.tree
 		who.readAt = GetTime()
@@ -182,16 +184,23 @@ local function ReadTalentsLater(mine, try, first)
 	try = try or 1
 	first = first or TalentFacts(mine.unit)
 	C_Timer.After(TALENT_TRIES[try], function()
-		if who ~= mine or mine.talents or not Here() then return end
+		if who ~= mine or mine.talents or not Here() then
+			if who == mine then mine.talentsPending = nil if drawSoon then drawSoon() end end
+			return
+		end
 		mine.talents = W.UnitTalents(mine.unit)
 		if mine.talents and W.UnitTalentTree then mine.tree = W.UnitTalentTree(mine.unit) end
 		if mine.talents then
+			mine.talentsPending = nil
 			if drawSoon then drawSoon() end
 		elseif TALENT_TRIES[try + 1] then
 			ReadTalentsLater(mine, try + 1, first)
 		else
 			Trace({ when = date and date("%Y-%m-%d %H:%M:%S") or "", class = mine.class, level = mine.level,
 				atReady = first, atEnd = TalentFacts(mine.unit) })
+			-- (none after all: the page says so now)
+			mine.talentsPending = nil
+			if drawSoon then drawSoon() end
 		end
 	end)
 end
