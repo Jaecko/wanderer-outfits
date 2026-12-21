@@ -95,8 +95,14 @@ end
 -- Words for the other player's figures not read (yet).
 local STATE_WORDS = { waiting = "STATE_WAITING", unavailable = "STATE_UNAVAILABLE", fight = "STATE_FIGHT", far = "STATE_FAR",
 	gone = "STATE_FAR" }
+-- Whether the figures of the other player are still awaited (the game's answer given up on, no more).
+local function Waiting(who)
+	return who.state == "waiting" and not who.noAnswer
+end
 local function StateWords(who)
 	if who.stats then return nil end
+	-- (no answer given up on: said as later, not as waiting)
+	if who.noAnswer and (who.state or "waiting") == "waiting" then return L.STATE_LATER end
 	return L[STATE_WORDS[who.state or "waiting"] or "STATE_LATER"]
 end
 
@@ -412,11 +418,16 @@ local function BigTree()
 		end })
 	return big
 end
-local function ShowBigTree(page, data, name)
+local function ShowBigTree(page, data, who)
 	local window = BigTree()
 	FillTree(window.tree, data, false)
-	if window.title then window.title:SetText(name and L.TALENTS_OF:format(name) or L.TAB_TALENTS) end
-	window:Open(page:GetParent())
+	if window.title then window.title:SetText(who and who.name and L.TALENTS_OF:format(who.name) or L.TAB_TALENTS) end
+	-- (opened when the page is first shown or the person changes: a tree you closed stays closed on later draws)
+	local key = who and who.guid or "player"
+	if page.bigKey ~= key then
+		page.bigKey = key
+		window:Open(page:GetParent())
+	end
 	window:Layout(window:GetWidth(), window:GetHeight())
 end
 ns.TalentTreeWindow = function() return big end -- (tests)
@@ -588,7 +599,7 @@ end
 local function DrawCompared(page, who)
 	Begin(page)
 	-- (their pieces not read yet: the game's answer on its way)
-	if who and not who.readAt then
+	if who and not who.readAt and not who.noAnswer then
 		Loading(page, L.LOADING_GEAR)
 		return Layout(page)
 	end
@@ -621,14 +632,14 @@ local function Pair(who, id)
 	local mine, mineValue = Figure(Mine(id))
 	if not who then return { { mine } } end
 	local theirs, theirsValue = Figure(Theirs(who, id))
-	if not who.stats then theirs = who.state == "waiting" and "..." or "--" end
+	if not who.stats then theirs = Waiting(who) and "..." or "--" end
 	local higher = theirsValue and mineValue and theirsValue ~= mineValue
 	return { { theirs, higher and theirsValue > mineValue and "gold" or "text" }, { mine, higher and mineValue > theirsValue and "gold" or "text" } }
 end
 
 local function DrawWealth(page, who)
 	Begin(page)
-	if who and not who.stats and who.state == "waiting" then
+	if who and not who.stats and Waiting(who) then
 		Loading(page, L.LOADING_STATS)
 		return Layout(page)
 	end
@@ -667,7 +678,7 @@ end
 
 local function DrawRecords(page, who)
 	Begin(page)
-	if who and not who.stats and who.state == "waiting" then
+	if who and not who.stats and Waiting(who) then
 		Loading(page, L.LOADING_STATS)
 		return Layout(page)
 	end
@@ -694,14 +705,14 @@ local function DrawTalents(page, who)
 	local data = who and who.tree or (not who and W.UnitTalentTree and W.UnitTalentTree("player")) or nil
 	if data then
 		Tree(page, data)
-		if page:IsVisible() then ShowBigTree(page, data, who and who.name) end
+		if page:IsVisible() then ShowBigTree(page, data, who) end
 	elseif talents then
 		local main
 		for index, branch in ipairs(talents) do
 			if branch.points > 0 and (not main or branch.points > talents[main].points) then main = index end
 		end
 		for index, branch in ipairs(talents) do Branch(page, branch, index == main) end
-	elseif who and (not who.readAt or who.talentsPending) then
+	elseif who and ((not who.readAt and not who.noAnswer) or who.talentsPending) then
 		-- (the game's answer, or their talents after it, still on their way: said, never "none" too soon)
 		Loading(page, L.LOADING_TALENTS)
 	else
@@ -728,7 +739,10 @@ function ns.ProfilePages(window)
 	local talents = MakeFlow(window, "talents")
 	talents.Draw = DrawTalents
 	-- (another page, or the sheet closed: the tree beside it goes)
-	talents:HookScript("OnHide", function() if big and big:IsShown() then big:Hide() end end)
+	talents:HookScript("OnHide", function()
+		talents.bigKey = nil
+		if big and big:IsShown() then big:Hide() end
+	end)
 	local copy = Foot(talents, function()
 		local training = rawget(_G, "WandererTraining")
 		if not training then return end

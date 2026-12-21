@@ -312,7 +312,8 @@ local function OnEvent(_, event, arg)
 		local guid = Clean(arg)
 		Log("ready %s (ours %s, read %s)", tostring(guid or (arg ~= nil and "secret" or "nil")), tostring(who.guid), tostring(who.readAt ~= nil))
 		-- (the game hiding whose answer it is: ours when we asked and they are in sight)
-		if guid ~= who.guid and not (guid == nil and who.askedAt and Here()) then return end
+		-- (the game hiding whose answer it is: ours only while our own question waits in Wanderer's queue)
+		if guid ~= who.guid and not (guid == nil and Here() and W.InspectTake and W.InspectTake(who.guid)) then return end
 		Read(true)
 		if not who.talents then ReadTalentsLater(who) end
 		Ask()
@@ -324,14 +325,20 @@ end
 
 -- Each second: how fresh the reading is; their statistics asked again once they are back in reach, or the fight over.
 local ASK_AGAIN, ASK_MOST = 3, 3 -- seconds without the game's answer before asking again; how many times
+local GIVE_UP_MORE = 4 -- seconds after the last retry before the pages stop waiting
 local function Tick()
 	if not (window and window:IsShown() and who) then return end
 	-- (no answer from the game yet, they in reach: asked again, a few times)
 	if not who.readAt and GetTime() - (who.askedAt or who.openedAt or GetTime()) >= ASK_AGAIN and (who.asks or 0) < ASK_MOST
-		and not InCombatLockdown() and InReach() and Clean(Safe(API("CanInspect"), who.unit)) then
+		and W.InspectAsk and W.InspectAsk(who.unit) then
 		who.asks, who.askedAt = (who.asks or 0) + 1, GetTime()
 		Log("asked again (%d) %s as %s", who.asks, tostring(who.guid), tostring(who.unit))
-		Safe(API("NotifyInspect"), who.unit)
+	end
+	-- (no answer after the last retry and a few seconds more: the pages stop waiting and say there is none)
+	if not who.readAt and not who.noAnswer and GetTime() - (who.openedAt or GetTime()) >= ASK_AGAIN * (ASK_MOST + 1) + GIVE_UP_MORE then
+		who.noAnswer = true
+		Log("no answer for %s", tostring(who.guid))
+		if drawSoon then drawSoon() end
 	end
 	if (who.state == "far" or who.state == "gone") and InReach() and not InCombatLockdown() then Ask() end
 	if not Here() and not window.model.dressed then DrawModel() end
