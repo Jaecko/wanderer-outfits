@@ -36,7 +36,16 @@ local PLACE_OF = { INVTYPE_HEAD = "head", INVTYPE_NECK = "neck", INVTYPE_SHOULDE
 	INVTYPE_TRINKET = "trinket", INVTYPE_WEAPON = "main", INVTYPE_2HWEAPON = "main", INVTYPE_WEAPONMAINHAND = "main", INVTYPE_WEAPONOFFHAND = "off",
 	INVTYPE_SHIELD = "off", INVTYPE_HOLDABLE = "off", INVTYPE_RANGED = "ranged", INVTYPE_RANGEDRIGHT = "ranged", INVTYPE_THROWN = "ranged", INVTYPE_RELIC = "ranged" }
 
--- This character's choices: later (what comes in a few levels), off (the kinds left aside; the raids at first), place (the one shown).
+-- What a piece's outing is (outing.group: "zone", "dungeon", "raid"), by its source when it does not say; those without one: a place of their own (the way there is the same).
+local GROUP_OF = { quest = "zone", merchant = "zone", boss = "dungeon", raid = "raid" }
+local SITE_OF = { auction = L.NEXT_KIND_AUCTION, craft = L.NEXT_KIND_CRAFT, bags = L.NEXT_IN_BAGS, merchant = L.NEXT_KIND_MERCHANT, quest = L.NEXT_KIND_QUEST, boss = L.NEXT_KIND_BOSS,
+	raid = L.NEXT_KIND_RAID }
+local RANK = { zone = 1, dungeon = 2, raid = 3 } -- (a place that is several: what it is most)
+-- The groups of places, in their order.
+Next.GROUPS = { { "zone", L.NEXT_GROUP_ZONES }, { "dungeon", L.NEXT_GROUP_DUNGEONS }, { "raid", L.NEXT_KIND_RAID }, { "other", L.NEXT_GROUP_OTHER } }
+
+-- This character's choices: later (what comes in a few levels), off (the kinds left aside; the raids at first), place (the one shown),
+-- sites (the pieces by where they are, not by where they are worn), site (the one shown then).
 function Next.Prefs()
 	local prefs = U.Sub(ns.DB(), "next")
 	if type(prefs.off) ~= "table" then prefs.off = { raid = true } end
@@ -176,11 +185,29 @@ local function Surer(a, b)
 	return (a.price or math.huge) < (b.price or math.huge)
 end
 
+-- The place an offer is found at, made when it is the first one there: two sources of one place (its quests, its bosses, its
+-- merchants) meet by their key, else by its name.
+local function SiteOf(sites, list, offer)
+	local to = offer.site or offer.outing
+	local key, name = to and to.key or offer.kind, to and to.name or SITE_OF[offer.kind]
+	local one = sites[key] or sites["=" .. name]
+	if not one then
+		one = { key = key, name = name, group = "other", offers = {}, best = {}, gains = {}, items = {}, sum = 0, pieces = 0, places = 0 }
+		list[#list + 1] = one
+	end
+	sites[key], sites["=" .. name] = one, one
+	local group = to and to.group or GROUP_OF[offer.kind]
+	if (RANK[group] or 0) > (RANK[one.group] or 0) then one.group = group end
+	one.open, one.note = one.open or (to and to.open), one.note or (to and to.note)
+	return one
+end
+
 -- What to show for your choices: { places = place's key -> its offers, the best first, counts = kind -> pieces, better = how many
--- places can be better, outings = the outings that bring the most, coming = place's key -> the level of its next known piece }.
+-- places can be better, outings = the outings that bring the most, coming = place's key -> the level of its next known piece,
+-- sites = every place where something is, in its group's order, what brings the most first, site = key -> that place }.
 function Next.View()
 	local prefs, level = Next.Prefs(), Level()
-	local view = { places = {}, counts = {}, better = 0, outings = {}, coming = {} }
+	local view = { places = {}, counts = {}, better = 0, outings = {}, coming = {}, sites = {}, site = {} }
 	local best = {}
 	for _, offer in ipairs(found or {}) do
 		local late = offer.later or offer.need > level
@@ -191,6 +218,10 @@ function Next.View()
 			local key = offer.kind .. ":" .. offer.judged.link
 			if not best[key] then view.counts[offer.kind] = (view.counts[offer.kind] or 0) + 1 end
 			if not best[key] or Surer(offer, best[key]) then best[key] = offer end
+			if offer.kind == "bags" or not prefs.off[offer.kind] then
+				local one = SiteOf(view.site, view.sites, offer)
+				if not one.best[key] or Surer(offer, one.best[key]) then one.best[key] = offer end
+			end
 		end
 	end
 	local outings = {}
@@ -223,6 +254,24 @@ function Next.View()
 	table.sort(view.outings, function(a, b)
 		if a.sum ~= b.sum then return a.sum > b.sum end
 		return a.key < b.key
+	end)
+	for _, one in ipairs(view.sites) do
+		for _, offer in pairs(one.best) do
+			offer.worth = offer.worth or W.UpgradeScore(offer.judged.link) or 0
+			one.offers[#one.offers + 1] = offer
+			if not one.items[offer.judged.id] then one.items[offer.judged.id], one.pieces = true, one.pieces + 1 end
+			if not one.gains[offer.place] then one.places = one.places + 1 end
+			one.gains[offer.place] = math.max(one.gains[offer.place] or 0, math.min(GREAT, offer.judged.percent or 0))
+		end
+		for _, gain in pairs(one.gains) do one.sum = one.sum + gain end
+		table.sort(one.offers, Better)
+	end
+	local order = {}
+	for index, group in ipairs(Next.GROUPS) do order[group[1]] = index end
+	table.sort(view.sites, function(a, b)
+		if a.group ~= b.group then return order[a.group] < order[b.group] end
+		if a.sum ~= b.sum then return a.sum > b.sum end
+		return a.name < b.name
 	end)
 	return view
 end

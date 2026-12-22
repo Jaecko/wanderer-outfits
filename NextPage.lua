@@ -2,7 +2,7 @@ local _, ns = ...
 local L = ns.L
 
 -- The window of your next piece (Next.lua): at the top how many places can be better, what you play, now or in a few levels;
--- the kinds of sources as chips; on the left your places with the best gain of each, on the right what is better for the one
+-- the kinds of sources as chips; two tabs, by where they are worn or by where they are (zones, dungeons, raids, the rest); on the left your places with the best gain of each (or the places of the world, with their pieces), on the right what is better for the one
 -- chosen, the best first, each with where it is, what it takes and the way there; at the foot the outings that bring the most.
 
 local W = Wanderer
@@ -11,18 +11,16 @@ local Skin = W and W.Skin
 local Clean, Safe = U and U.Clean, U and U.Safe
 local Next = ns.Next
 
-local WIDTH, HEIGHT, LEAST_W, LEAST_H = 900, 680, 720, 460
+local WIDTH, HEIGHT, LEAST_W, LEAST_H = 900, 712, 720, 480
 local GAP, PAD = 12, 14
 local LIST_LEAST, LIST_MOST = 220, 300
-local FIRST = 8 -- (the cards shown at first; the rest asked for by a click)
 local OUTINGS = 3
 local LEAST_MIDDLE = 250 -- (the height the lists keep before the outings leave)
-local ICON = 38
+local RAID_ICON = "Interface\\Icons\\INV_Misc_Head_Dragon_01"
 
-local window, head, chips, list, panel, area, loading, foot
-local cards, outings = {}, {}
-local view = { places = {}, counts = {}, better = 0, outings = {}, coming = {} }
-local opened, all -- the card whose buttons are shown (its offer); every card wanted
+local window, head, chips, tabs, list, panel, area, loading, foot
+local outings = {}
+local view = { places = {}, counts = {}, better = 0, outings = {}, coming = {}, sites = {}, site = {} }
 local inner = 400
 
 -- Words -----------------------------------------------------------------------------------------------------------------------
@@ -42,6 +40,16 @@ local function ChosenPlace()
 	return Next.PLACES[1]
 end
 
+local function PlaceByKey(key) for _, place in ipairs(Next.PLACES) do if place[1] == key then return place end end end
+
+-- The place of the world shown (nil: none has anything): the one chosen, else the one that brings the most.
+local function ChosenSite()
+	local site, best = view.site[Next.Prefs().site or ""], nil
+	if site then return site end
+	for _, one in ipairs(view.sites) do if not best or one.sum > best.sum then best = one end end
+	return best
+end
+
 local function Wear(place)
 	local names, icon = {}, nil
 	for _, slot in ipairs(place[2]) do
@@ -56,97 +64,13 @@ end
 
 -- The cards -------------------------------------------------------------------------------------------------------------------
 
-local function ItemTip(self)
-	local offer = self.card.offer
-	if not offer then return end
-	Skin.ShowGameTip(self, function(tip)
-		tip:SetHyperlink(offer.judged.link)
-		return true
-	end, "ANCHOR_RIGHT")
-end
-
 local Draw
-local function Card(index)
-	local card = cards[index]
-	if card then return card end
-	card = Skin.Panel(area.canvas)
-	-- (the whole card is the item: its tooltip, Shift for the chat, a click for what to do of it)
-	local button = CreateFrame("Button", nil, card)
-	button.card = card
-	button:SetAllPoints()
-	button:RegisterForClicks("LeftButtonUp")
-	local hover = button:CreateTexture(nil, "HIGHLIGHT")
-	hover:SetAllPoints()
-	Skin.HoverTint(hover)
-	button:SetScript("OnEnter", ItemTip)
-	button:SetScript("OnLeave", function(self) Skin.HideTip(self) end)
-	button:SetScript("OnClick", function()
-		if U.ItemClick(card.offer.judged.link) then return end
-		Skin.Play("click")
-		opened = card.offer
-		Draw()
-	end)
-	card.button = button
-	card.icon = Skin.Icon(card, ICON)
-	card.icon:SetPoint("TOPLEFT", card, "TOPLEFT", 10, -10)
-	card.gain = Skin.Text(card, "GameFontNormal", "good")
-	card.gain:SetPoint("TOPRIGHT", card, "TOPRIGHT", -12, -11)
-	card.gain:SetJustifyH("RIGHT")
-	card.name = Skin.Text(card, "GameFontNormal", "text")
-	card.name:SetPoint("TOPLEFT", card.icon, "TOPRIGHT", 10, -1)
-	card.name:SetPoint("RIGHT", card.gain, "LEFT", -10, 0)
-	card.name:SetJustifyH("LEFT")
-	card.name:SetWordWrap(false)
-	card.from = Skin.Text(card, "GameTooltipTextSmall", "muted")
-	card.from:SetPoint("TOPLEFT", card.name, "BOTTOMLEFT", 0, -4)
-	card.from:SetJustifyH("LEFT")
-	card.from:SetWordWrap(true)
-	card.note = Skin.Text(card, "GameTooltipTextSmall", "soft")
-	card.note:SetPoint("TOPLEFT", card.from, "BOTTOMLEFT", 0, -3)
-	card.note:SetJustifyH("LEFT")
-	card.note:SetWordWrap(true)
-	card.acts = {}
-	cards[index] = card
-	return card
-end
-
-local function FillCard(card, offer, width, level)
-	local judged = offer.judged
-	card.offer = offer
-	card:SetWidth(width)
-	card.icon:Set(judged.icon, judged.quality)
-	card.name:SetText(judged.name)
-	Skin.Quality(card.name, judged.quality)
-	card.gain:SetText(GainWords(judged))
-	local room = width - ICON - 32
-	card.from:SetWidth(room)
-	card.note:SetWidth(room)
-	card.from:SetText(offer.from or "")
-	local note = offer.note or ""
-	if offer.need > level then note = L.NEXT_AT_LEVEL:format(offer.need) .. (note ~= "" and " · " .. note or "") end
-	card.note:SetText(note)
-	local height = 11 + U.Measure(card.name, "GetStringHeight", 14) + 4 + U.Measure(card.from, "GetStringHeight", 12)
-		+ (note ~= "" and 3 + U.Measure(card.note, "GetStringHeight", 12) or 0) + 11
-	height = math.max(height, ICON + 20)
-	-- What to do of it: on the card chosen (the best one at first).
-	local acts = offer == opened and offer.actions and offer.actions(offer) or {}
-	for index, act in ipairs(acts) do
-		local button = card.acts[index]
-		if not button then
-			button = Skin.SmallButton(card, "", function(self) self.act.run() end, function(self) return self.act and self.act.tip and { self.act.text, self.act.tip } or nil end, 24)
-			button:SetFrameLevel(card.button:GetFrameLevel() + 2)
-			card.acts[index] = button
-		end
-		button.act = act
-		button:SetLabel(act.text)
-		button:Show()
-	end
-	for index = #acts + 1, #card.acts do card.acts[index]:Hide() end
-	if acts[1] then height = height + Skin.Flow(card, card.acts, ICON + 20, height - 3, room, 8, 6) + 8 end
-	if card.edges then card.edges.Color(Skin.RGB("gold", offer == opened and 0.45 or 0.07)) end
-	card:SetHeight(math.ceil(height))
-	card:Show()
-	return math.ceil(height)
+-- An offer in words (Skin.Offers' cards).
+local function Words(offer)
+	local judged, note = offer.judged, offer.note or ""
+	if offer.need > (Clean(Safe(UnitLevel, "player")) or 1) then note = L.NEXT_AT_LEVEL:format(offer.need) .. (note ~= "" and " · " .. note or "") end
+	return { icon = judged.icon, quality = judged.quality, name = judged.name, link = judged.link, gain = GainWords(judged), note = note,
+		from = (Next.Prefs().sites and PlaceName(PlaceByKey(offer.place)) .. " · " or "") .. (offer.from or "") }
 end
 
 -- Drawn -----------------------------------------------------------------------------------------------------------------------
@@ -161,6 +85,7 @@ local function DrawHead()
 	head.sub:SetText(L.NEXT_LEVEL:format(Clean(Safe(UnitLevel, "player")) or 1) .. (known and Next.Busy() and " · " .. L.NEXT_BUSY or ""))
 	head.play:Refresh()
 	head.when:Select(prefs.later and "later" or "now")
+	tabs:Select(prefs.sites and "sites" or "worn")
 	for _, chip in ipairs(chips) do
 		local source, count = Next.Source(chip.kind.key), view.counts[chip.kind.key] or 0
 		chip.absent = known and not (source and source.on)
@@ -172,7 +97,34 @@ local function DrawHead()
 	end
 end
 
+-- The places of the world by group, each group's title over them; the raids left aside: said, a click brings them.
+local function DrawSites()
+	local lines = {}
+	local aside = Next.Prefs().off.raid and view.counts.raid or 0
+	for _, one in ipairs(Next.GROUPS) do
+		local group, first = one[1], true
+		for _, site in ipairs(view.sites) do
+			if site.group == group then
+				if first then lines[#lines + 1] = { header = one[2] } end
+				first = false
+				lines[#lines + 1] = { name = site.name, icon = site.offers[1].judged.icon, quality = site.offers[1].judged.quality, site = site, color = { Skin.RGB("text") } }
+			end
+		end
+		if group == "raid" and aside > 0 then
+			if first then lines[#lines + 1] = { header = one[2] } end
+			lines[#lines + 1] = { name = L.NEXT_SHOW_RAIDS, raids = true, icon = RAID_ICON, color = { Skin.RGB("muted") }, tip = L.NEXT_SHOW_RAIDS_DESC, n = aside }
+		end
+	end
+	local chosen, offset = ChosenSite(), list:Clamp(#lines)
+	for index, row in ipairs(list.rows) do
+		local line = index <= list.count and lines[index + offset] or nil
+		row:Fill(line, line and line.site and line.site == chosen, line and not line.header
+			and { gain = Skin.Colorize(U.Plural(line.n or line.site.pieces, L.NEXT_COUNT_ONE, L.NEXT_COUNT), line.site and "good" or "muted") } or nil)
+	end
+end
+
 local function DrawList()
+	if Next.Prefs().sites then return DrawSites() end
 	local chosen = ChosenPlace()
 	local offset = list:Clamp(#Next.PLACES)
 	for index, row in ipairs(list.rows) do
@@ -190,12 +142,28 @@ local function DrawList()
 	end
 end
 
+-- The level of the next known piece, wherever it goes.
+local function Soonest()
+	local least
+	for _, level in pairs(view.coming) do least = math.min(least or level, level) end
+	return least
+end
+
 local function DrawCards()
-	local place, level = ChosenPlace(), Clean(Safe(UnitLevel, "player")) or 1
-	local offers = view.places[place[1]] or {}
-	panel.title:SetText(PlaceName(place))
-	local names = Wear(place)
-	panel.worn:SetText(names[1] and L.NEXT_WORN:format(table.concat(names, ", ")) or L.NEXT_WORN_NONE)
+	local bySite = Next.Prefs().sites
+	local place, site = not bySite and ChosenPlace() or nil, bySite and ChosenSite() or nil
+	local offers = site and site.offers or place and view.places[place[1]] or {}
+	if bySite then
+		panel.title:SetText(site and site.name or L.NEXT_BY_SITE)
+		panel.worn:SetText(site and L.NEXT_SITE_LINE:format(U.Plural(site.pieces, L.NEXT_PIECE_ONE, L.NEXT_PIECES), U.Plural(site.places, L.NEXT_WHERE_ONE, L.NEXT_WHERE))
+			.. (site.note and " · " .. site.note or "") or "")
+	else
+		local names = Wear(place)
+		panel.title:SetText(PlaceName(place))
+		panel.worn:SetText(names[1] and L.NEXT_WORN:format(table.concat(names, ", ")) or L.NEXT_WORN_NONE)
+	end
+	panel.open.site = site
+	panel.open:SetShown(site ~= nil and site.open ~= nil)
 	local compared = W.ComparisonOn()
 	-- (nothing to show yet: said so, never "nothing better" before every source has answered)
 	local waiting = compared and not offers[1] and (Next.Busy() or not Next.Known())
@@ -203,35 +171,12 @@ local function DrawCards()
 	local none
 	if not compared then none = L.NEXT_COMPARE_OFF
 	elseif not offers[1] and not waiting then
-		local coming = not Next.Prefs().later and view.coming[place[1]]
+		local coming = not Next.Prefs().later and (place and view.coming[place[1]] or not place and Soonest())
 		none = coming and L.NEXT_COMING:format(coming) or Next.Prefs().later and L.NEXT_NOTHING_LATER or L.NEXT_NOTHING
 	end
 	panel.none:SetShown(none ~= nil)
 	panel.none:SetText(none or "")
-	local there = false
-	for _, offer in ipairs(offers) do there = there or offer == opened end
-	if not there then opened = offers[1] end
-	local width = inner - Skin.SCROLL_WIDTH - 6
-	local shown = compared and ((all or #offers <= FIRST + 1) and #offers or FIRST) or 0
-	local y = 0
-	for index = 1, shown do
-		local card = Card(index)
-		card:ClearAllPoints()
-		card:SetPoint("TOPLEFT", area.canvas, "TOPLEFT", 0, -y)
-		y = y + FillCard(card, offers[index], width, level) + 8
-	end
-	for index = shown + 1, #cards do
-		cards[index].offer = nil
-		cards[index]:Hide()
-	end
-	area.more:SetShown(shown > 0 and shown < #offers)
-	if area.more:IsShown() then
-		area.more:SetLabel(L.NEXT_MORE:format(#offers - shown))
-		area.more:ClearAllPoints()
-		area.more:SetPoint("TOPLEFT", area.canvas, "TOPLEFT", 0, -y)
-		y = y + 32
-	end
-	area:SetTotal(y)
+	area:Deal(compared and offers or {}, inner)
 end
 
 local function DrawOutings()
@@ -253,7 +198,7 @@ end
 local function Place()
 	if not (window and window.laidW) then return end
 	local width, height, margin = window.laidW, window.laidH, Skin.Margin() + 6
-	local room, y = width - 2 * margin, Skin.GameWindows() and 34 or 60
+	local room, y = width - 2 * margin, Skin.GameWindows() and 34 or math.max(60, window.bodyTop or 0)
 	-- The heading: its words on the left, what you play and when on the right (under them when they do not fit side by side).
 	head.title:SetWidth(room)
 	head.title:ClearAllPoints()
@@ -263,6 +208,9 @@ local function Place()
 	head.when:ClearAllPoints()
 	head.when:SetPoint("BOTTOMRIGHT", window, "TOPLEFT", width - margin, -(y - 8))
 	y = y + math.ceil(Skin.Flow(window, chips, margin, y, room, 6, 6)) + GAP
+	tabs:ClearAllPoints()
+	tabs:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -y)
+	y = y + math.ceil(tabs:GetHeight()) + (Skin.GameWindows() and 0 or 6)
 	-- The outings, when the lists keep their room.
 	local footH, boxH = 0, 0
 	local shown = {}
@@ -271,7 +219,8 @@ local function Place()
 		local each = math.floor((room - (OUTINGS - 1) * GAP) / OUTINGS)
 		boxH = Skin.StatRow(shown, each)
 		footH = math.ceil(U.Measure(foot, "GetStringHeight", 14)) + 6 + boxH + GAP
-		if height - y - footH - margin < LEAST_MIDDLE then footH = 0 end
+		-- (by places: the list already says it, what brings the most first)
+		if Next.Prefs().sites or height - y - footH - margin < LEAST_MIDDLE then footH = 0 end
 	end
 	local bottom = height - margin - footH
 	foot:SetShown(footH > 0)
@@ -283,7 +232,9 @@ local function Place()
 		box:SetPoint("TOPLEFT", window, "TOPLEFT", margin + (index - 1) * (math.floor((room - (OUTINGS - 1) * GAP) / OUTINGS) + GAP), -(height - margin - boxH))
 	end
 	-- The places, the pieces.
-	local left = math.max(LIST_LEAST, math.min(LIST_MOST, math.floor(room * 0.35)))
+	-- (a place of the world has a longer name than one of yours)
+	local more = Next.Prefs().sites and 50 or 0
+	local left = math.max(LIST_LEAST + more, math.min(LIST_MOST + more, math.floor(room * 0.35) + more))
 	list:ClearAllPoints()
 	list:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -y)
 	list:Resize(left, bottom - y)
@@ -292,6 +243,7 @@ local function Place()
 	panel:SetSize(room - left - GAP, bottom - y)
 	inner = room - left - GAP - 2 * PAD
 	panel.worn:SetWidth(inner)
+	panel.title:SetWidth(math.max(80, inner - (panel.open:IsShown() and panel.open:GetWidth() + 10 or 0)))
 	local under = math.ceil(12 + U.Measure(panel.title, "GetStringHeight", 16) + 5 + U.Measure(panel.worn, "GetStringHeight", 12) + 10)
 	panel.rule:ClearAllPoints()
 	panel.rule:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -under)
@@ -333,8 +285,7 @@ local function Build(self)
 	head.play = Skin.Dropdown(self, W.PlayChoices, function() return (W.PlayChoice()) end, function(id) W.PlayChoice(id) end, L.NEXT_PLAY, 150, 260, L.NEXT_PLAY_DESC)
 	head.when = Skin.Choices(self, { { "now", L.NEXT_NOW }, { "later", L.NEXT_LATER } }, function(key)
 		Next.Prefs().later = key == "later"
-		opened, all = nil, nil
-		area:ScrollTo(0)
+		area:Reset()
 		Draw()
 	end)
 	chips = {}
@@ -348,28 +299,36 @@ local function Build(self)
 		chip.kind = kind
 		chips[index] = chip
 	end
-	list = Skin.Table(self, { width = LIST_LEAST, rows = 8, most = #Next.PLACES, rowHeight = Skin.ROW.normal, titles = false, nameLeast = 70,
+	tabs = Skin.Choices(self, { { "worn", L.NEXT_BY_SLOT }, { "sites", L.NEXT_BY_SITE } }, function(key)
+		Next.Prefs().sites = key == "sites" or nil
+		list.offset = 0
+		area:Reset()
+		Draw()
+	end, 26, { tabs = true })
+	list = Skin.Table(self, { width = LIST_LEAST, rows = 8, most = 30, rowHeight = Skin.ROW.normal, titles = false, nameLeast = 70,
 		columns = { { key = "gain", width = 74 } },
 		onClick = function(entry)
-			Next.Prefs().place = entry.place[1]
-			opened, all = nil, nil
-			area:ScrollTo(0)
+			local prefs = Next.Prefs()
+			if entry.raids then prefs.off.raid = nil
+			elseif entry.site then prefs.site = entry.site.key
+			else prefs.place = entry.place[1] end
+			area:Reset()
 			Draw()
 		end,
 		onDraw = function() if area then DrawList() end end })
 	panel = Skin.Panel(self)
 	panel.title = Skin.Text(panel, "GameTooltipHeaderText", "gold")
 	panel.title:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -12)
+	panel.title:SetJustifyH("LEFT")
+	panel.title:SetWordWrap(true)
+	panel.open = Skin.SmallButton(panel, L.NEXT_SEE_PLACE, function(button) button.site.open() end, L.NEXT_SEE_PLACE_DESC, 24)
+	panel.open:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -PAD, -9)
 	panel.worn = Skin.Text(panel, "GameTooltipTextSmall", "muted")
 	panel.worn:SetPoint("TOPLEFT", panel.title, "BOTTOMLEFT", 0, -5)
 	panel.worn:SetJustifyH("LEFT")
 	panel.worn:SetWordWrap(true)
 	panel.rule = Skin.Rule(panel, false, 0.14)
-	area = Skin.Scroller(panel, { inside = true })
-	area.more = Skin.SmallButton(area.canvas, "", function()
-		all = true
-		Draw()
-	end, nil, 24)
+	area = Skin.Offers(panel, { words = Words, more = L.NEXT_MORE, onDraw = function() Draw() end })
 	panel.none = Skin.Text(area, "GameTooltipText", "muted")
 	panel.none:SetPoint("TOP", area, "TOP", 0, -30)
 	panel.none:SetJustifyH("CENTER")
@@ -406,5 +365,5 @@ end
 function ns.ToggleNext() if window and window:IsShown() then window:Hide() else ns.OpenNext() end end
 
 -- (tests)
-ns.NextWindow = function() return window, { head = head, chips = chips, list = list, panel = panel, area = area, loading = loading, cards = cards, outings = outings, foot = foot } end
+ns.NextWindow = function() return window, { head = head, chips = chips, tabs = tabs, list = list, panel = panel, area = area, loading = loading, cards = area and area.cards, outings = outings, foot = foot } end
 ns.NextDraw = function() Draw() end
