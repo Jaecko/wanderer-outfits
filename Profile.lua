@@ -328,11 +328,7 @@ end
 -- The tree for the page's width: the squares as large as the room allows (at most TREE_STEP_MOST); its height.
 local function PlaceTree(tree, child, y, width)
 	local data = tree.data
-	local columns, tiers = { 0, 0, 0 }, 0
-	for _, node in ipairs(data.nodes) do
-		columns[node.branch] = math.max(columns[node.branch], node.column)
-		tiers = math.max(tiers, node.tier)
-	end
+	local columns, tiers = U.TreeSpan(data.nodes)
 	local step = math.floor(math.min(TREE_STEP_MOST, (width - 2 * TREE_GAP) / math.max(1, columns[1] + columns[2] + columns[3])))
 	local cell = math.max(16, math.floor(step * 0.82))
 	local left = { 0 }
@@ -745,10 +741,10 @@ function ns.ProfilePages(window)
 	end)
 	local copy = Foot(talents, function()
 		local training = rawget(_G, "WandererTraining")
-		if not training then return end
+		if type(training) ~= "table" then return end
 		if window.other then
-			if not (window.other.unit and training.CopyTalents(window.other.unit)) then Say(window, L.TALENTS_COPY_FAILED) end
-		else
+			if not (window.other.unit and training.CopyTalents and training.CopyTalents(window.other.unit)) then Say(window, L.TALENTS_COPY_FAILED) end
+		elseif training.OpenTalents then
 			training.OpenTalents()
 		end
 	end)

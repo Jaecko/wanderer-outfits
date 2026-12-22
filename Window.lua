@@ -11,11 +11,8 @@ local L = ns.L
 local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
--- (the game's modified clicks on an item: Shift links it in the chat, Ctrl tries it on; true when done. An older
--- Wanderer has no Util.ItemClick)
-local ItemClick = U and rawget(U, "ItemClick") or function(link)
-	if link and IsModifiedClick() and HandleModifiedItemClick then HandleModifiedItemClick(link) return true end
-end
+-- (the game's modified clicks on an item: Shift links it in the chat, Ctrl tries it on; true when done)
+local ItemClick = U and U.ItemClick
 
 local WIDTH, MIN_WIDTH, ROWS, ROW_HEIGHT = 440, 380, 5, 54
 local STRIP_SQUARE, STRIP_GAP, STRIP_PER_ROW = 22, 3, 10
@@ -702,7 +699,7 @@ function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 15: an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 36 then return W.Print(L.NEEDS_WANDERER) end -- (36: the kit's loading screen and figures)
+	if (W.API or 1) < 37 then return W.Print(L.NEEDS_WANDERER) end -- (36: the kit's loading screen and figures)
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,
