@@ -11,4 +11,7 @@
 	<Binding name="WANDEREROUTFITS_UNDO">
 		WandererOutfits_Undo()
 	</Binding>
+	<Binding name="WANDEREROUTFITS_NEXT">
+		WandererOutfits_Next()
+	</Binding>
 </Bindings>

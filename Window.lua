@@ -687,16 +687,18 @@ BINDING_NAME_WANDEREROUTFITS_TOGGLE = L.TITLE
 BINDING_NAME_WANDEREROUTFITS_POLE = L.BINDING_POLE
 BINDING_NAME_WANDEREROUTFITS_CHOOSE = L.BINDING_CHOOSE
 BINDING_NAME_WANDEREROUTFITS_UNDO = L.UNDO
+BINDING_NAME_WANDEREROUTFITS_NEXT = L.NEXT_TITLE
 -- (nothing before Init has passed Wanderer's check)
 function WandererOutfits_Toggle() if ns.ready then ns.Toggle() end end
 function WandererOutfits_Pole() if not ns.ready then return end if On() then ns.TogglePole() else SayOff() end end
+function WandererOutfits_Next() if ns.ready then ns.ToggleNext() end end
 function WandererOutfits_Choose() if ns.ready then ns.Choose() end end
 function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.Undo() else SayOff() end end
 
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 38 then return W.Print(L.NEEDS_WANDERER) end -- (38: the kit's scrolling area and the thousands)
+	if (W.API or 1) < 39 then return W.Print(L.NEEDS_WANDERER) end -- (39: the gear sources and the shared judge of items)
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,
@@ -715,6 +717,10 @@ function ns.Init()
 			o.Under(o.Button(L.TITLE, L.OPEN, L.OPEN_DESC, function()
 				o.CloseSettings()
 				ns.Open()
+			end), enabled, on)
+			o.Under(o.Button(L.NEXT_TITLE, L.OPEN, L.NEXT_OPEN_DESC, function()
+				o.CloseSettings()
+				ns.OpenNext()
 			end), enabled, on)
 			-- (the character key: Wanderer's sheet in place of the game's)
 			o.Under(o.Checkbox("outfits", "sheet", L.SHEET, L.SHEET_DESC, ns.Changed), enabled, on)
@@ -749,6 +755,7 @@ function ns.Init()
 		if text:find("pole", 1, true) then return WandererOutfits_Pole() end
 		if text:find("choose", 1, true) then return WandererOutfits_Choose() end
 		if text:find("undo", 1, true) then return WandererOutfits_Undo() end
+		if text:find("next", 1, true) then return WandererOutfits_Next() end
 		ns.Toggle()
 	end
 	ns.InitSets()
@@ -757,6 +764,7 @@ function ns.Init()
 	ns.InitGearLog()
 	ns.InitSheet()
 	ns.InitInspect()
+	ns.InitNext()
 	ns.OnChanged(Draw)
 	-- (Outfits turned off with the card at the mouse open: it goes, as the window does)
 	ns.OnChanged(function()

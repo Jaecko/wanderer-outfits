@@ -153,6 +153,7 @@ local function EmptyIcon(slot)
 	local _, icon = Safe(API("GetInventorySlotInfo"), key)
 	return Clean(icon)
 end
+ns.EmptyIcon = EmptyIcon
 
 -- Its wear in a few words: broken, or this worn (nil: nothing worth a word).
 local function WearWords(slot)
@@ -1468,7 +1469,10 @@ local function BuildSheet(frame)
 	-- (their lists: as many lines as the height holds, set by PlaceSheet)
 	local statsPage = MakePage("stats", { width = SIDE, rows = 30, most = 60, rowHeight = 22, titles = false, icon = false,
 		columns = { { key = "value", width = 96, justify = "RIGHT" } }, onClick = function() end, onDraw = DrawStats })
-	statsPage.under = 18
+	-- (under the characteristics: the way to your next piece, NextPage.lua)
+	statsPage.under = 46
+	local nextPiece = Skin.SmallButton(statsPage, L.NEXT_TITLE .. " " .. Skin.GlyphText("chevron", "label"), function() ns.OpenNext() end, L.NEXT_OPEN_DESC, 24)
+	nextPiece:SetPoint("BOTTOMRIGHT", statsPage, "BOTTOMRIGHT", 0, 0)
 	statsPage.note = Skin.Text(statsPage, "GameTooltipTextSmall", "muted")
 	statsPage.note:SetPoint("TOPLEFT", statsPage.list, "BOTTOMLEFT", 6, -4)
 	statsPage.note:SetText(L.STATS_AFTER_FIGHT)
@@ -1497,6 +1501,12 @@ local function BuildSheet(frame)
 	save:SetPoint("BOTTOMLEFT", outfitsPage, "BOTTOMLEFT", 0, 0)
 	local all = Skin.SmallButton(outfitsPage, L.TITLE .. " " .. Skin.GlyphText("chevron", "label"), function() ns.Open() end, L.OPEN_DESC)
 	all:SetPoint("BOTTOMRIGHT", outfitsPage, "BOTTOMRIGHT", 0, 0)
+	-- (long words, large text: one above the other, never one over the other)
+	if save:GetWidth() + all:GetWidth() + 6 > SIDE then
+		outfitsPage.under = 58
+		save:ClearAllPoints()
+		save:SetPoint("BOTTOMLEFT", outfitsPage, "BOTTOMLEFT", 0, 28)
+	end
 	MakePage("titles", { width = SIDE, rows = 20, most = 40, rowHeight = 26, titles = false, icon = false, columns = {},
 		onClick = function(entry)
 			Safe(API("SetCurrentTitle"), entry.id)
