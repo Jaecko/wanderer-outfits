@@ -12,7 +12,7 @@ local _, ns = ...
 -- Wanderer's sheet with the drawer on that page, a second press shutting the drawer. Done with replacement bindings of
 -- ours (never a hook that hides the game's window after it opened): one button of ours for each page, bound to the keys the
 -- player gave those actions, put again when the bindings change, taken away when Outfits or its sheet is turned off. Out of
--- a fight only; in a fight the key stays the game's.
+-- a fight only: given back to the game as a fight starts, ours again as it ends.
 
 local W = Wanderer
 local U = W and W.Util
@@ -48,7 +48,7 @@ local holder, pending
 local bound = {} -- the keys bound now (each taken away by its own: nothing of the game's or the controller's is touched)
 
 local function SheetShown()
-	local sheet = ns.Sheet and ns.Sheet()
+	local sheet = ns.Sheet()
 	return sheet ~= nil and sheet:IsShown()
 end
 
@@ -69,9 +69,8 @@ local function Pressed(page)
 	-- (the sheet comes with the game's own opening, a frame later at most)
 	C_Timer.After(0, Open)
 end
-ns.SideKeyPressed = Pressed
 
-function ns.SideKeysApply()
+function ns.SideKeysApply(fightStarts)
 	if not holder then return end
 	if InCombatLockdown() then
 		pending = true
@@ -81,7 +80,7 @@ function ns.SideKeysApply()
 	for key in pairs(bound) do Safe(SetOverrideBinding, holder, false, key, nil) end
 	bound = {}
 	W.Skin.SecureRefresh()
-	if not Ours() then return end
+	if fightStarts or not Ours() then return end
 	for action, page in pairs(ACTIONS) do
 		for _, key in ipairs({ GetBindingKey(action) }) do
 			if type(key) == "string" and key ~= "" then
@@ -95,7 +94,7 @@ end
 function ns.SideKeysPending() return pending end
 
 function ns.InitSideKeys()
-	if holder or not (W and ns.Settings) then return end
+	if holder then return end
 	holder = CreateFrame("Frame", "WandererOutfitsKeys", UIParent)
 	for page, name in pairs(NAMES) do
 		-- (the sheet shut: the click goes to the game's button that opens it; open: nothing of the game's, our drawer only)
@@ -105,10 +104,12 @@ function ns.InitSideKeys()
 			return opener and { "click", opener } or nil
 		end, function() Pressed(page) end, { sound = false })
 	end
-	for _, event in ipairs({ "UPDATE_BINDINGS", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do pcall(holder.RegisterEvent, holder, event) end
-	holder:SetScript("OnEvent", function() ns.SideKeysApply() end)
+	for _, event in ipairs({ "UPDATE_BINDINGS", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
+		pcall(holder.RegisterEvent, holder, event)
+	end
+	holder:SetScript("OnEvent", function(_, event) ns.SideKeysApply(event == "PLAYER_REGEN_DISABLED") end)
 	ns.SideKeysFrame = function() return holder end -- (tests)
-	if ns.OnChanged then ns.OnChanged(ns.SideKeysApply) end
+	ns.OnChanged(function() ns.SideKeysApply() end)
 	ns.SideKeysApply()
 end
 

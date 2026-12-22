@@ -19,7 +19,7 @@ local Safe, Clean = U and U.Safe, U and U.Clean
 local D = {}
 ns.SideData = D
 
-local function API(name) return rawget(_G, name) end
+local API = ns.API
 local function Num(value, default)
 	value = Clean(value)
 	return tonumber(value) or default
@@ -29,25 +29,13 @@ local function Str(value)
 	if type(value) == "string" and value ~= "" then return value end
 end
 local function Table(value)
-	if type(value) == "table" and not (U.IsSecret and U.IsSecret(value)) then return value end
+	if type(value) == "table" and not U.IsSecret(value) then return value end
 end
--- A number with its thousands apart.
-local function Big(number)
-	number = math.floor((tonumber(number) or 0) + 0.5)
-	local fn = API("BreakUpLargeNumbers")
-	if fn then
-		local text = Safe(fn, number)
-		if type(text) == "string" then return text end
-	end
-	local sign, digits = number < 0 and "-" or "", tostring(math.abs(number))
-	return sign .. (digits:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", ""))
-end
-D.Big = Big
+local Big = U and U.Thousands
 local function Share(value, most)
 	if not (value and most and most > 0) then return 0 end
 	return math.max(0, math.min(1, value / most))
 end
--- A time left, in the game's own words for it.
 -- A time left, in two units ("12 d 4 h", "3 h 20 min", "9 min"), nothing when it is not known.
 local function Left(seconds)
 	seconds = tonumber(seconds)
@@ -64,7 +52,7 @@ local function Gendered(text)
 	local woman = Num(Safe(API("UnitSex"), "player"), 2) == 3
 	return (text:gsub("([%a\128-\255][^%s/]*)/([%a\128-\255][^%s/]*)", function(first, second) return woman and second or first end))
 end
-D.Gendered = Gendered
+
 local function WeekLeft()
 	local api = C_DateAndTime
 	return api and api.GetSecondsUntilWeeklyReset and Num(Safe(api.GetSecondsUntilWeeklyReset)) or nil
@@ -90,25 +78,22 @@ function D.TabIcon(key)
 	end
 	return TAB_ICON[key] or ICON.stat
 end
-local GREEN = "|cff4ce07e"
 
 -- The game's page behind a link (the few things an addon cannot do: asked from the game's own sheet). Never opened by a
 -- call of ours: the button is covered by a secure one that clicks the game's own tab (Side.lua, SideKeys.lua); what is
 -- left to the button itself is the word that a fight does not allow it.
 local function GameLink(page, label, tip)
 	return { label = label, tip = tip, game = page, run = function()
-		if InCombatLockdown() and W and W.Print then W.Print(L.MSG_COMBAT) end
+		if InCombatLockdown() then W.Print(L.IN_FIGHT) end
 	end }
 end
-D.GameLink = GameLink
 
 -- Your other characters (Wanderer's ledger), what each last read of a page said of one line:
 -- { { name, text, v } } the furthest on first. The ledger is the core's; this addon keeps its lines in a table of its
 -- own on each character's entry.
 function D.Others(page, id)
 	local list = {}
-	local characters = W and W.Characters and Safe(W.Characters, true)
-	for _, who in ipairs(Table(characters) or {}) do
+	for _, who in ipairs(Table(Safe(W.Characters, true)) or {}) do
 		local kept = Table(who.entry) and Table(who.entry.outfitsSide)
 		local line = kept and Table(kept[page]) and Table(kept[page][id])
 		if line and type(line.t) == "string" then list[#list + 1] = { name = who.name or who.key, text = line.t, v = tonumber(line.v) or 0 } end
@@ -122,7 +107,7 @@ end
 
 -- This character's own lines kept for the others to read.
 function D.Remember(page, mine)
-	if not (W and W.Characters and mine) then return end
+	if not mine then return end
 	for _, who in ipairs(Table(Safe(W.Characters)) or {}) do
 		if who.me and Table(who.entry) then
 			who.entry.outfitsSide = type(who.entry.outfitsSide) == "table" and who.entry.outfitsSide or {}
@@ -565,7 +550,7 @@ local function SkillEntry(info)
 	local maxed = most > 0 and rank >= most
 	local entry = { id = "skill:" .. (Num(info.skillID) or info.name), name = info.name, icon = ICON.skill, raw = rank }
 	entry.share = most > 1 and Share(rank, most) or (maxed and 1 or 0)
-	entry.value = most > 0 and (bonus ~= 0 and (rank .. " " .. GREEN .. "(+" .. bonus .. ")|r / " .. most) or (rank .. " / " .. most)) or tostring(rank)
+	entry.value = most > 0 and (bonus ~= 0 and (rank .. " " .. Skin.Colorize("(+" .. bonus .. ")", "good") .. " / " .. most) or (rank .. " / " .. most)) or tostring(rank)
 	if most <= 1 then
 		entry.value, entry.share = rank >= 1 and L.SIDE_KNOWN or "-", rank >= 1 and 1 or 0
 	end
@@ -588,7 +573,7 @@ local function SkillEntry(info)
 		local text = Safe(string.format, format, SignedPercent(diff * -0.04), SignedPercent(diff * -0.04))
 		if text then lines[#lines + 1] = text end
 	end
-	entry.detail = { lines = lines, actions = {} }
+	entry.detail = { lines = lines, actions = {}, others = true }
 	return entry
 end
 
@@ -633,7 +618,9 @@ D.pages.skills = {
 					end
 					local entry = SkillEntry(info)
 					current.entries[#current.entries + 1] = entry
-					mine[entry.id] = { t = entry.value, v = entry.raw }
+					-- (for your other characters: without the bonus and its colour)
+					local most = Num(info.maxRank, 0)
+					mine[entry.id] = { t = most > 1 and (entry.raw .. " / " .. most) or entry.value, v = entry.raw }
 					count = count + 1
 					if entry.maxed then maxed = maxed + 1 else behind = behind + 1 end
 				end
@@ -690,7 +677,7 @@ D.pages.pvp = {
 			rankEntry.next = L.SIDE_PVP_NEXT_RANK:format(rank + 1, RankTitle(rank + 1))
 		end
 		rankEntry.tip = { rankEntry.name, L.SIDE_RANK:format(rank), rankEntry.next }
-		rankEntry.detail = { lines = { L.SIDE_PVP_RANK_WORDS }, actions = { GameLink("PVPRankFrame", L.SIDE_PVP_GAME, L.SIDE_PVP_GAME_TIP) } }
+		rankEntry.detail = { lines = { L.SIDE_PVP_RANK_WORDS }, actions = { GameLink("PVPRankFrame", L.SIDE_PVP_GAME, L.SIDE_PVP_GAME_TIP) }, others = true }
 		entries[#entries + 1] = rankEntry
 		-- The week: points earned toward what this week allows.
 		local total = api.GetTotalReputationForRenownLevel
@@ -766,7 +753,7 @@ D.pages.stats = {
 		local groups, withValue, total = {}, 0, 0
 		local function Title(id)
 			local parent = parents[id]
-			if parent and parent ~= -1 and names[parent] then return names[parent] .. " : " .. names[id] end
+			if parent and parent ~= -1 and names[parent] then return L.SIDE_PAIR:format(names[parent], names[id]) end
 			return names[id]
 		end
 		for _, item in ipairs(ordered) do

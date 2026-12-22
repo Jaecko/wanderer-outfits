@@ -15,42 +15,31 @@ local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
-local function API(name) return rawget(_G, name) end
+local API = ns.API
 
 local WIDTH, HEIGHT = 1120, 700 -- (at first; then as you leave it)
 local MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT = 940, 1700, 640, 1000
 local BAND = 30 -- the inspection's line, between the heading and the pieces
 local TICK = 1 -- seconds between two words of freshness
-local GEAR_SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }
+local GEAR_SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 } -- (as Wanderer's own reading, its Inspect.lua)
 
 local window, swap, ticker, drawSoon
 local who -- the player read: { unit, guid, name, class, gear, talents, stats, state, points, readAt... }; nil once closed
 
-local function On()
-	local settings = ns.Settings and ns.Settings()
-	return settings and settings.enabled and settings.inspect ~= false and true or false
-end
+local function On() return ns.On() and ns.Settings().inspect ~= false end
 
--- The unit still the player read (a target changed, a group left: no more).
 -- In sight: their unit still them; else found again by their GUID (target, mouse, group, nameplates), the unit kept.
 local function Here()
 	if not (who and who.guid) then return false end
 	if who.unit and Clean(Safe(UnitGUID, who.unit)) == who.guid then return true end
-	local unit = U.UnitOf and U.UnitOf(who.guid)
+	local unit = U.UnitOf(who.guid)
 	if unit then who.unit = unit return true end
 	return false
 end
 
--- What the inspection did, kept in the saved data (WandererOutfitsDB.inspectTrace, the last 60 lines): read outside
--- the game when a sheet stays empty.
-local function Log(text, ...)
-	if type(WandererOutfitsDB) ~= "table" then return end
-	local trace = type(WandererOutfitsDB.inspectTrace) == "table" and WandererOutfitsDB.inspectTrace or {}
-	WandererOutfitsDB.inspectTrace = trace
-	local ok, line = pcall(string.format, text, ...)
-	trace[#trace + 1] = (date and date("%H:%M:%S ") or "") .. (ok and line or text)
-	while #trace > 60 do table.remove(trace, 1) end
-end
+-- What the inspection did, kept in the saved data (WandererDB.outfitsInspectTrace): read outside the game when a sheet
+-- stays empty.
+local Log = U and U.TraceTo and U.TraceTo("outfitsInspectTrace")
 
 local function InReach()
 	if not Here() then return false end
@@ -74,15 +63,17 @@ local function Basics(entry, unit)
 	entry.facts = ns.ProfileFacts(unit, entry.points)
 end
 
--- Their item level: the game's when it tells it, else the average of their pieces (a two-handed weapon counting twice).
+-- Their item level: the game's when it tells it, else the average of their pieces (a two-handed weapon counting
+-- twice); nil while the game does not know one of them yet.
 local function ItemLevel(entry)
 	local api = C_PaperDollInfo and Here() and Clean(Safe(C_PaperDollInfo.GetInspectItemLevel, entry.unit))
 	if type(api) == "number" and api > 0 then return math.floor(api + 0.5) end
 	local sum, worn = 0, 0
 	for _, slot in ipairs(GEAR_SLOTS) do
 		local link = entry.gear and entry.gear[slot]
-		local level = link and U.ItemLevel(link)
-		if level then
+		if link then
+			local level = U.ItemLevel(link)
+			if not level then return nil end
 			sum, worn = sum + level, worn + 1
 			if slot == 16 and U.ItemEquipKind(link) == "INVTYPE_2HWEAPON" and not (entry.gear[17]) then sum = sum + level end
 		end
@@ -116,7 +107,7 @@ local function Read(complete)
 		-- (none yet: read again a few times, the page waiting meanwhile)
 		who.talentsPending = not who.talents or nil
 		-- (their whole tree, drawn on the Talents page; read now, while the game's answer is theirs)
-		who.tree = W.UnitTalentTree and W.UnitTalentTree(who.unit) or who.tree
+		who.tree = W.UnitTalentTree(who.unit) or who.tree
 		who.readAt = GetTime()
 	end
 	who.itemLevel = ItemLevel(who)
@@ -125,12 +116,8 @@ end
 
 -- What the game says of an inspected player's talents, as facts (WandererOutfitsDB.talentsTrace, when none could be
 -- read: what to look at, never guessed twice).
-local function Kind(value)
-	if U.IsSecret and U.IsSecret(value) then return "secret" end
-	if type(value) == "number" or type(value) == "boolean" then return tostring(value) end
-	return type(value)
-end
 local function TalentFacts(unit)
+	local Kind = U.Word
 	local facts = { unit = tostring(unit), here = Here(), time = GetTime() }
 	local frame = rawget(_G, "InspectFrame")
 	facts.gameShown = frame and frame:IsShown() or false
@@ -189,9 +176,8 @@ local function ReadTalentsLater(mine, try, first)
 			return
 		end
 		mine.talents = W.UnitTalents(mine.unit)
-		if mine.talents and W.UnitTalentTree then mine.tree = W.UnitTalentTree(mine.unit) end
 		if mine.talents then
-			mine.talentsPending = nil
+			mine.tree, mine.talentsPending = W.UnitTalentTree(mine.unit), nil
 			if drawSoon then drawSoon() end
 		elseif TALENT_TRIES[try + 1] then
 			ReadTalentsLater(mine, try + 1, first)
@@ -240,7 +226,7 @@ end
 local function DrawBand()
 	if not (window and who) then return end
 	local words
-	if not who.readAt then words = L.INSPECT_BAND_WAIT:format(who.name)
+	if not who.readAt then words = (who.noAnswer and L.INSPECT_BAND_NONE or L.INSPECT_BAND_WAIT):format(who.name)
 	elseif InReach() then words = L.INSPECT_BAND_NEAR:format(who.name, Since(GetTime() - who.readAt))
 	else words = L.INSPECT_BAND_FAR:format(who.name, Since(GetTime() - who.readAt)) end
 	window.band.text:SetText(words)
@@ -275,7 +261,7 @@ local function DrawHeading()
 		if who.spec then class = ("%s (%s)"):format(class, who.spec) end
 		parts[#parts + 1] = class
 	end
-	window.who:SetText(table.concat(parts, "  ·  "))
+	window.who:SetText(table.concat(parts, U.SEPARATOR))
 	window.itemLevel:SetShown(who.itemLevel ~= nil)
 	if who.itemLevel then window.itemLevel.number:SetText(tostring(who.itemLevel)) end
 	ns.SheetFacts(window, who.facts or {})
@@ -283,6 +269,11 @@ end
 
 local function Draw()
 	if not (window and window:IsShown() and who) then return end
+	-- (their pieces known later than the game's answer, or changed: read again, once for a burst of events)
+	if who.stale then
+		who.stale = nil
+		Read(false)
+	end
 	DrawHeading()
 	DrawBand()
 	for _, row in ipairs(window.slotRows) do ns.SheetFillPiece(row, who.gear and who.gear[row.slot], Here() and who.unit or "none") end
@@ -304,7 +295,8 @@ ns.InspectPage = function(key) if window then ShowPage(key) end end -- (tests)
 
 -- The window ----------------------------------------------------------------------------------------------------------
 
-local EVENTS = { "INSPECT_READY", "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UNIT_MODEL_CHANGED" }
+local EVENTS = { "INSPECT_READY", "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UNIT_MODEL_CHANGED",
+	"UNIT_INVENTORY_CHANGED" }
 
 local function OnEvent(_, event, arg)
 	if not who then return end
@@ -313,12 +305,17 @@ local function OnEvent(_, event, arg)
 		Log("ready %s (ours %s, read %s)", tostring(guid or (arg ~= nil and "secret" or "nil")), tostring(who.guid), tostring(who.readAt ~= nil))
 		-- (the game hiding whose answer it is: ours when we asked and they are in sight)
 		-- (the game hiding whose answer it is: ours only while our own question waits in Wanderer's queue)
-		if guid ~= who.guid and not (guid == nil and Here() and W.InspectTake and W.InspectTake(who.guid)) then return end
+		if guid ~= who.guid and not (guid == nil and Here() and W.InspectTake(who.guid)) then return end
 		Read(true)
 		if not who.talents then ReadTalentsLater(who) end
 		Ask()
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		if who.state == "fight" then Ask() end
+	elseif event == "UNIT_MODEL_CHANGED" or event == "UNIT_INVENTORY_CHANGED" then
+		if Clean(Safe(UnitGUID, arg)) ~= who.guid then return end
+		who.stale = who.readAt ~= nil
+	elseif event == "GET_ITEM_INFO_RECEIVED" then
+		who.stale = who.readAt ~= nil
 	end
 	drawSoon()
 end
@@ -330,7 +327,7 @@ local function Tick()
 	if not (window and window:IsShown() and who) then return end
 	-- (no answer from the game yet, they in reach: asked again, a few times)
 	if not who.readAt and GetTime() - (who.askedAt or who.openedAt or GetTime()) >= ASK_AGAIN and (who.asks or 0) < ASK_MOST
-		and W.InspectAsk and W.InspectAsk(who.unit) then
+		and W.InspectAsk(who.unit) then
 		who.asks, who.askedAt = (who.asks or 0) + 1, GetTime()
 		Log("asked again (%d) %s as %s", who.asks, tostring(who.guid), tostring(who.unit))
 	end
@@ -364,7 +361,7 @@ local function Build(frame)
 	band.text:SetPoint("LEFT", band, "LEFT", 8, 0)
 	band.text:SetPoint("RIGHT", band, "RIGHT", -8, 0)
 	band.text:SetJustifyH("LEFT")
-	if band.text.SetWordWrap then band.text:SetWordWrap(false) end
+	band.text:SetWordWrap(false)
 	window.band = band
 	window.tabs = Skin.Tabs(window, ns.ProfileTabs(), ShowPage)
 	window.tabs:SetPoint("BOTTOMLEFT", window.tabRule, "TOPLEFT", 0, 0)
@@ -382,12 +379,21 @@ local function Place(self, width, height)
 	band:SetPoint("TOPRIGHT", self, "TOPRIGHT", -(self.margin + (side:GetWidth() or 0) + 20), -(self.margin + self.top - BAND + 2))
 end
 
+-- The game's window, open out of sight, closed with ours; out of a fight only: the game's panels are its own then.
+local function CloseGame()
+	local game = rawget(_G, "InspectFrame")
+	if window:IsShown() or not (swap and swap:Wanderer() and game and game:IsShown()) then return end
+	if InCombatLockdown() then return U.AfterFight("outfitsInspectClose", CloseGame) end
+	Safe(API("HideUIPanel"), game)
+end
+
 local function Create()
 	if window then return window end
+	local first = HEIGHT + ns.SheetMore()
 	Skin.Window({ name = "WandererOutfitsInspect", title = "", titleFont = "GameFontNormalHuge", settings = "ext:outfits",
 		point = { "CENTER", UIParent, "CENTER", 0, 30 }, save = "outfitsInspectPos", key = "outfitsInspect",
-		width = WIDTH, height = HEIGHT, minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT, maxWidth = MAX_WIDTH,
-		maxHeight = math.max(HEIGHT, math.min(MAX_HEIGHT, (UIParent:GetHeight() or MAX_HEIGHT) - 48)),
+		width = WIDTH, height = first, minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT + first - HEIGHT, maxWidth = MAX_WIDTH,
+		maxHeight = math.max(first, math.min(MAX_HEIGHT, (UIParent:GetHeight() or MAX_HEIGHT) - 48)),
 		Build = Build, Layout = Place })
 	drawSoon = U.Debounce(0.1, Draw)
 	window.events = CreateFrame("Frame", nil, window)
@@ -401,12 +407,10 @@ local function Create()
 	window:HookScript("OnHide", function(self)
 		self.events:UnregisterAllEvents()
 		if ticker then ticker:Cancel() ticker = nil end
-		-- Nothing kept once closed; the game's window, still open out of sight, closed with it (out of a fight: the game's
-		-- panels are its own then).
+		-- Nothing kept once closed.
 		who, self.other = nil, nil
 		self.model.shownGuid, self.model.dressed = nil, nil
-		local game = rawget(_G, "InspectFrame")
-		if not self.keepGame and swap and swap.visiting and game and game:IsShown() and not InCombatLockdown() then Safe(API("HideUIPanel"), game) end
+		if not self.keepGame then CloseGame() end
 	end)
 	return window
 end
@@ -437,11 +441,11 @@ ns.OpenInspect = Open -- (tests)
 
 -- (Init only, once Wanderer's check has passed)
 function ns.InitInspect()
-	if not (Skin.Swap and W.CompareStats and W.UnitTalents and W.StatCopper) then return end
+	ns.DB().inspectTrace = nil -- (an older version's, kept in WandererDB now)
 	swap = Skin.Swap({
 		frame = function() return rawget(_G, "InspectFrame") end,
 		wanted = On,
-		link = L.SHEET_LINK, linkTip = L.INSPECT_LINK_DESC,
+		link = L.SHEET_LINK, linkTip = L.INSPECT_LINK_DESC, linkWanted = On,
 		-- (the game's window kept open: ours closed without closing it)
 		onGame = function()
 			if window and window:IsShown() then
@@ -452,7 +456,7 @@ function ns.InitInspect()
 		end,
 		onWanderer = function()
 			local frame = rawget(_G, "InspectFrame")
-			if frame and frame.unit then Open(frame.unit) end
+			if On() and frame and frame.unit then Open(frame.unit) end
 		end,
 	})
 	local function Hook()

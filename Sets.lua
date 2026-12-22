@@ -15,6 +15,14 @@ local W = Wanderer
 local U = W and W.Util
 local Safe, Clean = U and U.Safe, U and U.Clean
 
+-- (the extension's common start, for every file; an older Wanderer has none, and ns.Init stops there)
+local kit = W and W.ExtensionKit and W.ExtensionKit("outfits", L) or {}
+ns.Settings, ns.On = kit.Settings, kit.On
+-- Asked while Outfits is off (its key, its slash, a notice's click): said each time, never a silent key.
+ns.SayOff = kit.SayOff
+-- (a game function this client may lack: nil then)
+function ns.API(name) return rawget(_G, name) end
+
 local SLOTS = { 1, 2, 3, 15, 5, 4, 19, 9, 10, 6, 7, 8, 11, 12, 13, 14, 16, 17, 18 } -- the worn slots, head to ranged
 local MAIN_HAND, OFF_HAND = INVSLOT_MAINHAND or 16, INVSLOT_OFFHAND or 17
 local STEP = 0.3 -- seconds between two pieces
@@ -143,10 +151,7 @@ local function BankHas(id)
 		local ok, count = pcall(marks.BankHas, id)
 		if ok and type(count) == "number" and count > 0 then return true end
 	end
-	local count = C_Item and C_Item.GetItemCount or _G.GetItemCount
-	if not count then return false end
-	local all, carried = Clean(Safe(count, id, true)), Clean(Safe(count, id))
-	return type(all) == "number" and type(carried) == "number" and all > carried
+	return U.ItemCount(id, true) > U.ItemCount(id)
 end
 ns.BankHas = BankHas
 
@@ -338,6 +343,41 @@ local function IconOf(slots)
 	return "Interface\\Icons\\INV_Chest_Cloth_17"
 end
 
+-- What is kept under an outfit's name (the pieces it leaves aside, its situation): moved with a new name, let go
+-- with it.
+local function MoveName(old, new)
+	if not old or old == new then return end
+	local db = DB()
+	for _, part in ipairs({ "left", "when", "told" }) do
+		if new then db[part][new] = db[part][old] end
+		db[part][old] = nil
+	end
+end
+
+-- The game's outfits renamed or deleted in its own window: what is kept under their name follows, or goes with them.
+local gameNames = {} -- outfit id -> its name, as last seen
+local function FollowNames()
+	local api = GameSets()
+	if not api then return end
+	local list, now, held = ns.Sets(), {}, {}
+	-- (none told yet, or not all of them: nothing let go on a guess)
+	local told = #(Safe(api.GetEquipmentSetIDs) or {})
+	-- (the last one deleted: a new one may take its number, never its past)
+	if told == 0 then gameNames = {} end
+	if not list[1] or #list ~= told then return end
+	for _, set in ipairs(list) do now[set.id], held[set.name] = set.name, true end
+	local db = DB()
+	for id, old in pairs(gameNames) do
+		if now[id] and not held[old] and (db.left[old] or db.when[old]) then MoveName(old, now[id]) end
+	end
+	gameNames = now
+	for _, part in ipairs({ "left", "when", "told" }) do
+		for name in pairs(db[part]) do
+			if not held[name] then db[part][name] = nil end
+		end
+	end
+end
+
 -- What you wear, kept under a name (a name already used: that outfit made again).
 function ns.SaveSet(name)
 	name = type(name) == "string" and strtrim(name) or ""
@@ -356,6 +396,8 @@ function ns.SaveSet(name)
 				return true
 			end
 		end
+		-- (a new one: nothing of an outfit that had this name)
+		MoveName(name, nil)
 		Safe(api.CreateEquipmentSet, name, IconOf(Worn()))
 		return true
 	end
@@ -376,7 +418,7 @@ function ns.SaveSet(name)
 end
 
 -- An outfit just saved, by its name: done(entry) once it is there (at once for Wanderer's own), done(nil) if it never
--- came. The game's manager may add it only a moment later (with EQUIPMENT_SETS_CHANGED): looked for every FIND_STEP,
+-- came (said: the game refused it). The game's manager may add it only a moment later (with EQUIPMENT_SETS_CHANGED): looked for every FIND_STEP,
 -- FIND_WAIT at most.
 local FIND_STEP, FIND_WAIT = 0.2, 3
 function ns.AwaitSet(name, done)
@@ -393,20 +435,10 @@ function ns.AwaitSet(name, done)
 		if found then return done(found) end
 		waited = waited + FIND_STEP
 		if waited < FIND_WAIT then return C_Timer.After(FIND_STEP, Wait) end
+		W.Print(L.MSG_NOT_SAVED:format(name))
 		done(nil)
 	end
 	C_Timer.After(FIND_STEP, Wait)
-end
-
--- What is kept under an outfit's name (the pieces it leaves aside, its situation): moved with a new name, let go
--- with it.
-local function MoveName(old, new)
-	if not old or old == new then return end
-	local db = DB()
-	for _, part in ipairs({ "left", "when", "told" }) do
-		if new then db[part][new] = db[part][old] end
-		db[part][old] = nil
-	end
 end
 
 local function NameOf(id)
@@ -571,9 +603,11 @@ local function Dress(mine)
 end
 ns.DressStep = Dress
 
--- A new chain of pieces: the old one lets go.
+-- A new chain of pieces: the old one lets go, and what was asked in a fight with it (your weapons changed in that fight
+-- take nothing from it).
 local function Want(slots, fight)
-	wanted, passes, generation, later, inFight = slots, 0, generation + 1, nil, fight and true or false
+	wanted, passes, generation, inFight = slots, 0, generation + 1, fight and true or false
+	if not fight then later = nil end
 	busySince, pending, sayKey = nil, nil, nil
 end
 
@@ -619,9 +653,21 @@ function ns.Undo()
 end
 function ns.Dressing() return wanted ~= nil end
 
--- A piece taken off into the bags (its slot was empty before a moment dressed it); never with something held.
-function ns.TakeOff(slot)
-	if InCombatLockdown() or CursorBusy() or not (PickupInventoryItem and PutItemInBackpack) then return end
+-- The first of your bags with room for any item (nil: none).
+local function BagWithRoom()
+	local container = C_Container or {}
+	for bag = 0, NUM_BAG_SLOTS or 4 do
+		local free, kind = Safe(container.GetContainerNumFreeSlots, bag)
+		if (Clean(free) or 0) > 0 and (Clean(kind) or 0) == 0 then return bag end
+	end
+end
+
+-- A piece taken off into your bags (the character sheet; its slot was empty before a moment dressed it), never with
+-- something held. opts: { fight (a weapon: the game lets it go in one), say (where a refusal is said; else the chat) }.
+function ns.TakeOff(slot, opts)
+	if (InCombatLockdown() and not (opts and opts.fight)) or CursorBusy() then return end
+	local bag = BagWithRoom()
+	if not bag then return (opts and opts.say or W.Print)(ns.API("ERR_INV_FULL") or L.BAGS_FULL) end
 	-- (a chain still going on never puts it back: a slow answer from the server, a suggestion's piece taken off at once)
 	if wanted then
 		wanted[slot] = nil
@@ -629,8 +675,13 @@ function ns.TakeOff(slot)
 	end
 	Safe(PickupInventoryItem, slot)
 	if Clean(Safe(CursorHasItem)) then
-		Safe(PutItemInBackpack)
-		-- (no room: the piece stays where it was)
+		if bag == 0 then
+			Safe(PutItemInBackpack)
+		else
+			local inventory = Clean(Safe(C_Container.ContainerIDToInventoryID or ns.API("ContainerIDToInventoryID"), bag))
+			if inventory then Safe(ns.API("PutItemInBag"), inventory) end
+		end
+		-- (refused: the piece stays where it was)
 		if Clean(Safe(CursorHasItem)) then Safe(ClearCursor) end
 	end
 end
@@ -660,20 +711,20 @@ end
 
 function ns.WearSet(id)
 	local api = GameSets()
-	-- (one that leaves pieces aside: dressed here, piece by piece, those slots untouched)
 	local name = NameOf(id)
-	if api and Left(name) then
-		if InCombatLockdown() then
-			later = function() ns.WearSet(id) end
-			return W.Print(L.MSG_COMBAT)
+	if not name then return end
+	if InCombatLockdown() then
+		-- (by its name: a Wanderer outfit's id is its place in the list, moved when another one is deleted)
+		later = function()
+			for _, set in ipairs(ns.Sets()) do
+				if set.name == name then return ns.WearSet(set.id) end
+			end
 		end
-		return ns.Put(ns.OutfitLinks({ id = id, name = name }))
+		return W.Print(L.MSG_COMBAT)
 	end
+	-- (one that leaves pieces aside: dressed here, piece by piece, those slots untouched)
+	if api and Left(name) then return ns.Put(ns.OutfitLinks({ id = id, name = name })) end
 	if api then
-		if InCombatLockdown() then
-			later = function() ns.WearSet(id) end
-			return W.Print(L.MSG_COMBAT)
-		end
 		local slots = {}
 		for slot in pairs(SetSlots({ id = id })) do slots[slot] = true end
 		Remember(slots)
@@ -691,10 +742,7 @@ function ns.WearSet(id)
 		end)
 		return
 	end
-	local set = DB().sets[id]
-	if not set then return end
-	if InCombatLockdown() then W.Print(L.MSG_COMBAT) end
-	ns.Put(ns.OutfitLinks({ id = id, name = set.name }))
+	ns.Put(ns.OutfitLinks({ id = id, name = name }))
 end
 
 -- The fishing pole ---------------------------------------------------------------------------------------------
@@ -791,15 +839,9 @@ local MOVED_BACK = 25 -- yards from where you fished
 local watch = { on = false, last = 0, ended = nil }
 ns.PoleWatch = watch -- (tests)
 
-local function AutoBack()
-	local settings = ns.Settings and ns.Settings()
-	return settings and settings.enabled and settings.poleOnCast and true or false
-end
+local function AutoBack() return ns.On() and ns.Settings().poleOnCast and true or false end
 -- (your weapons back when you mount: that option alone, or with the pole on cast)
-local function OnMount()
-	local settings = ns.Settings and ns.Settings()
-	return settings and settings.enabled and (settings.weaponsOnMount or settings.poleOnCast) and true or false
-end
+local function OnMount() return ns.On() and (ns.Settings().weaponsOnMount or ns.Settings().poleOnCast) and true or false end
 
 -- (Wanderer's own list of the fishing spells)
 local function Fishing()
@@ -812,7 +854,7 @@ local function Here() return U.Here() end
 -- Watched from now (where you stand, a line just seen): once a second until it is over.
 local ticker
 local function Watch()
-	watch.on, watch.last, watch.since = true, GetTime(), GetTime()
+	watch.on, watch.last = true, GetTime()
 	watch.x, watch.y, watch.map = Here()
 	if not ticker and C_Timer and C_Timer.NewTicker then ticker = C_Timer.NewTicker(1, function() ns.TickPole() end) end
 end
@@ -862,8 +904,8 @@ ns.TickPole = Tick -- (tests)
 
 -- What Outfits sees of the pole, in the chat (/woutfits debug): to tell what happens in the game.
 function ns.PoleDebug()
-	local settings = ns.Settings and ns.Settings() or {}
-	local fishing = W.Settings and W.Settings("fishing") or {}
+	local settings = ns.Settings() or {}
+	local fishing = W.Settings("fishing") or {}
 	local before = DB().beforePole
 	local hand = Clean(Safe(GetInventoryItemID, "player", MAIN_HAND))
 	local function Where(link)
@@ -912,6 +954,7 @@ function ns.InitSets()
 			-- (an outfit stopped by the fight goes on, unless what was asked began another)
 			if not (wanted and generation == chain) then return end
 		end
+		if event == "EQUIPMENT_SETS_CHANGED" or event == "PLAYER_ENTERING_WORLD" then FollowNames() end
 		-- (a chain stopped by the fight goes on; one whose next pass is timed already is left to it)
 		if event == "PLAYER_REGEN_ENABLED" and wanted then
 			if pending ~= generation then Dress() end
@@ -928,8 +971,7 @@ function ns.InitSets()
 			Watch()
 		end
 		if event == "PLAYER_MOUNT_DISPLAY_CHANGED" then
-			local settings = ns.Settings()
-			if settings and settings.enabled and settings.weaponsOnMount and Clean(Safe(IsMounted)) then BackOnMount() end
+			if ns.On() and ns.Settings().weaponsOnMount and Clean(Safe(IsMounted)) then BackOnMount() end
 		end
 		ns.Changed()
 	end)
@@ -938,8 +980,7 @@ function ns.InitSets()
 	-- click already done ("now", or an older Wanderer: nothing said), the pole in hand for the next one, and said.
 	function ns.OnNoPole(stage)
 		ns.poleAsk = tostring(stage) .. " at " .. math.floor(GetTime())
-		local settings = ns.Settings()
-		if not (settings and settings.enabled and settings.poleOnCast) then return false end
+		if not AutoBack() then return false end
 		if stage == "cast" then
 			if DB().beforePole then Watch() end
 			return true

@@ -10,8 +10,7 @@ local L = ns.L
 -- * In town or at an inn (the clothes you like to be seen in).
 -- When two hold at once, the first of this list wins (two outfits for the same moment: worn together). Only the slots an outfit takes are touched, and only those it
 -- put on are given back: a piece you changed yourself meanwhile is yours, never taken back. Never in a fight (done
--- once it ends); Shift held when a moment comes lets it pass; another addon changing your gear by itself (ItemRack,
--- Naowh Forever's sets) and the option goes quiet.
+-- once it ends); Shift held when a moment comes lets it pass.
 
 local W = Wanderer
 local U = W and W.Util
@@ -28,13 +27,8 @@ local SETTLE = 0.4 -- seconds a change waits (a mount's display, a zone's name, 
 local TAKES = { mount = { 13, 14, 10, 8 }, fishing = { 1, 10, 8 }, zone = { 13, 14 }, rest = "clothes" }
 local WEAPONS = { [16] = true, [17] = true, [18] = true }
 
-local function Settings() return ns.Settings and ns.Settings() or nil end
-
 -- On: the option.
-function ns.SituationsOn()
-	local settings = Settings()
-	return settings and settings.enabled and settings.situations ~= false and true or false
-end
+function ns.SituationsOn() return ns.On() and ns.Settings().situations ~= false end
 
 -- An outfit's situation: { kind, zones } or nil.
 function ns.When(name) return name and ns.DB().when[name] or nil end
@@ -87,12 +81,13 @@ local function FinishFor(entry, kind)
 	ns.TellBags()
 end
 
--- An outfit for a moment, made from what you wear (named after it; a second one: "Name 2"), the slots that moment
+-- An outfit for a moment, made from what you wear (named after it, in the few letters the game takes; a second one:
+-- "Name 2"), the slots that moment
 -- usually wants taken, the others left aside, its moment set. Its entry, or nil. The game's manager may add it only
 -- a moment later (with EQUIPMENT_SETS_CHANGED): waited for a short while (ns.AwaitSet), then made the same way.
 -- done(entry), when given: called once, as soon as it is made (at once when it is there), or with nil when it never came.
 function ns.CreateFor(kind, done)
-	local word = L["WHEN_" .. kind:upper()]
+	local word = L["WHEN_" .. kind:upper() .. "_NAME"]
 	local taken = {}
 	for _, set in ipairs(ns.Sets()) do taken[set.name] = true end
 	local name, number = word, 1
@@ -162,6 +157,8 @@ local function Respect()
 	for slot, link in pairs(state.applied) do
 		if not ns.Same(worn[slot], link) then
 			state.applied[slot], state.base[slot] = nil, nil
+			-- (the off hand its two-handed weapon sent to the bags: yours too)
+			if slot == 16 and state.applied[17] == nil then state.base[17] = nil end
 		end
 	end
 end
@@ -205,14 +202,23 @@ local function Evaluate()
 	-- What the last one put on and this one does not take: given back.
 	local off = {}
 	for slot, before in pairs(state.base) do
-		if not links[slot] then
-			-- (the slot was empty: the piece taken off, as it was)
-			if before then want[slot] = before elseif state.applied[slot] then off[#off + 1] = slot end
+		-- (an off hand sent to the bags, another main hand alone coming: kept for later)
+		local waits = slot == 17 and links[16] and not state.applied[17]
+		if not links[slot] and not waits then
+			-- (the slot was empty: the piece taken off, as it was; an off hand only sent to the bags: back if nothing took its
+			-- place)
+			if before then
+				if state.applied[slot] or not worn[slot] then want[slot] = before end
+			elseif state.applied[slot] then
+				off[#off + 1] = slot
+			end
 			state.base[slot], state.applied[slot] = nil, nil
 		end
 	end
 	for _, slot in ipairs(off) do ns.TakeOff(slot) end
-	-- What this one takes: what is worn there kept first (unless an earlier one changed it already), then put on.
+	-- What this one takes: what is worn there kept first (unless an earlier one changed it already), then put on. (A main
+	-- hand alone may be a two-handed weapon: the game sends the off hand to the bags, kept to be given back.)
+	if links[16] and not links[17] and state.base[17] == nil then state.base[17] = worn[17] end
 	for slot, link in pairs(links) do
 		if state.base[slot] == nil then state.base[slot] = worn[slot] or false end
 		if not ns.Same(worn[slot], link) then want[slot] = link end
@@ -222,8 +228,7 @@ local function Evaluate()
 	ns.Put(want, false, name and ("situation:" .. name) or "situation")
 	-- The first time an outfit goes on by itself: said once, so you know it works and why.
 	if entry then
-		local told = ns.DB().told or {}
-		ns.DB().told = told
+		local told = ns.DB().told
 		if not told[entry.name] then
 			told[entry.name] = true
 			W.Toast(L.TOLD_TITLE:format(entry.name), L.TOLD_TEXT:format(ns.WhenWords(entry.name) or ""),

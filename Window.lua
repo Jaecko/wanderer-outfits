@@ -14,26 +14,19 @@ local Skin = W and W.Skin
 -- (the game's modified clicks on an item: Shift links it in the chat, Ctrl tries it on; true when done)
 local ItemClick = U and U.ItemClick
 
-local WIDTH, MIN_WIDTH, ROWS, ROW_HEIGHT = 440, 380, 5, 54
+local WIDTH, MIN_WIDTH, ROWS = 440, 380, 5
+local CARD_WIDTH = 334 -- an outfit's card inside: its five tiles side by side
 local STRIP_SQUARE, STRIP_GAP, STRIP_PER_ROW = 22, 3, 10
-local STRIP_HINT = 16 -- the line under the pieces
-local WHEN_WIDTH, WHEN_BUTTON = 266, 22
+local WHEN_BUTTON = 22
 local ICON_CHOICE = 28
 local POLE_ICON = "Interface\\Icons\\INV_Fishingpole_02"
-local RENAME_ICON = "Interface\\Buttons\\UI-GuildButton-PublicNote-Up"
 local NAME_MOST = 16 -- (the game's own outfit names take no more: a longer one would be refused)
 local BANKER = "Interface\\Minimap\\Tracking\\Banker"
 
 local window, list, pole, foot
 
-local function Settings() return W and W.Settings and W.Settings("outfits") or nil end
-ns.Settings = Settings
-
 -- (Outfits off: neither its window nor its keys)
-local function On()
-	local settings = Settings()
-	return settings and settings.enabled
-end
+local On, SayOff = ns.On, ns.SayOff
 
 -- Wanderer Bags, when it is there: what it offers to an outfit (its pieces taken from the bank).
 local function Bags()
@@ -47,10 +40,10 @@ function ns.AskSave(name, onMade)
 	if name == "" then return end
 	local function Save()
 		if not ns.SaveSet(name) then return end
-		Skin.Play("confirm")
 		-- (the game's manager may add a new one a moment later: its card opened once it is there)
 		ns.AwaitSet(name, function(entry)
 			if not entry then return end
+			Skin.Play("confirm")
 			if onMade then onMade(entry) else ns.ShowOutfit(entry.name) end
 		end)
 	end
@@ -64,7 +57,7 @@ end
 -- typed: a free name already written, kept or changed.
 function ns.AskSaveName(onMade)
 	local name = ""
-	if U.UsingPad and U.UsingPad() then
+	if U.UsingPad() then
 		local used, number = {}, #ns.Sets() + 1
 		for _, entry in ipairs(ns.Sets()) do used[entry.name] = true end
 		while used[L.PAD_NAME:format(number)] do number = number + 1 end
@@ -112,13 +105,6 @@ function ns.MomentMenu(owner)
 	end)
 end
 
--- Asked while Outfits is off (its key, its slash): said each time, never a silent key.
-local function SayOff() W.Print(L.EXT_TURNED_OFF:format(L.TITLE)) end
-
-local function Color(text, role)
-	local c = Skin.COLORS[role] or Skin.COLORS.muted
-	text:SetTextColor(c[1], c[2], c[3])
-end
 
 -- What an outfit is now, in a few words and a color: a piece missing, in the bank, the pieces that differ, else
 -- how many pieces.
@@ -155,9 +141,13 @@ local card, strip, renameBox, icons, whenBox
 -- in the bank, greyed with a red edge when missing; a slot it leaves out stays empty.
 local function MakeStrip()
 	strip = CreateFrame("Frame", nil, card)
-	strip:SetSize(STRIP_PER_ROW * STRIP_SQUARE + (STRIP_PER_ROW - 1) * STRIP_GAP, 2 * STRIP_SQUARE + STRIP_GAP + STRIP_HINT)
+	strip:SetSize(CARD_WIDTH, 2 * STRIP_SQUARE + STRIP_GAP)
+	-- (under the pieces, on as many lines as it takes)
 	strip.hint = Skin.Text(strip, "GameTooltipTextSmall", "muted")
-	strip.hint:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, 0)
+	strip.hint:SetPoint("TOPLEFT", strip, "TOPLEFT", 0, -(2 * STRIP_SQUARE + STRIP_GAP + 4))
+	strip.hint:SetWidth(CARD_WIDTH)
+	strip.hint:SetJustifyH("LEFT")
+	strip.hint:SetWordWrap(true)
 	strip.hint:SetText(L.STRIP_HINT)
 	strip.squares = {}
 	for index, slot in ipairs(ns.SLOTS) do
@@ -173,7 +163,10 @@ local function MakeStrip()
 		Skin.ItemTooltip(square, function(self) return self.link or self.id end, "ANCHOR_BOTTOM")
 		-- (a click: this piece left aside by the outfit, or taken again; Shift or Ctrl: the game's own, never a change)
 		square:SetScript("OnMouseUp", function(self, button)
-			if button == "LeftButton" and ItemClick(self.link) then return end
+			if button == "LeftButton" and U.Clean(U.Safe(IsModifiedClick)) then
+				ItemClick(self.link or self.id)
+				return
+			end
 			if button ~= "LeftButton" or not (self.piece and card and card.entry) then return end
 			Skin.Play("click")
 			ns.ToggleLeft(card.entry, self.slot)
@@ -198,8 +191,8 @@ local function PaintStrip(summary)
 			square:SetAlpha(0.35)
 		else
 			square:Set(piece.id and U.ItemIcon(piece.id), piece.id and U.ItemQuality(piece.id))
-			-- (left aside: faint and grey, it is not part of it)
-			square:SetAlpha(piece.left and 0.25 or 1)
+			-- (left aside: faint and grey, it is not part of it; in the bank: faded under the banker's sign)
+			square:SetAlpha(piece.left and 0.25 or piece.state == "bank" and 0.6 or 1)
 			if square.texture.SetDesaturated then square.texture:SetDesaturated(piece.left or piece.state == "missing") end
 			if not piece.left and piece.state == "bags" then square.edges.Color(gold[1], gold[2], gold[3], 0.9) end
 			if not piece.left and piece.state == "missing" then square.edges.Color(bad[1], bad[2], bad[3], 0.9) end
@@ -210,7 +203,7 @@ end
 -- Its new name, written in the card (Enter keeps it, Escape lets it be).
 local function MakeRename()
 	renameBox = CreateFrame("Frame", nil, card)
-	renameBox:SetSize(266, 24)
+	renameBox:SetSize(CARD_WIDTH, 24)
 	renameBox.input = Skin.CreateInput(renameBox, "WandererOutfitsRename", NAME_MOST, {
 		hint = L.NAME_PROMPT,
 		onEnter = function(input)
@@ -233,7 +226,7 @@ end
 -- Its icon, chosen among its pieces' and a few of the game's.
 local function MakeIcons()
 	icons = CreateFrame("Frame", nil, card)
-	icons:SetSize(266, ICON_CHOICE)
+	icons:SetSize(CARD_WIDTH, ICON_CHOICE)
 	icons.buttons = {}
 	icons:Hide()
 end
@@ -269,10 +262,10 @@ end
 -- you are in added or taken away.
 local function MakeWhen()
 	whenBox = CreateFrame("Frame", nil, card)
-	whenBox:SetSize(WHEN_WIDTH, WHEN_BUTTON)
+	whenBox:SetSize(CARD_WIDTH, WHEN_BUTTON)
 	whenBox.buttons = {}
 	whenBox.zones = Skin.Text(whenBox, "GameTooltipTextSmall", "soft")
-	whenBox.zones:SetWidth(WHEN_WIDTH)
+	whenBox.zones:SetWidth(CARD_WIDTH)
 	whenBox.zones:SetJustifyH("LEFT")
 	whenBox:Hide()
 end
@@ -301,7 +294,6 @@ local function PaintWhen(entry)
 		local has = when.zones and when.zones[here]
 		specs[#specs + 1] = { label = (has and L.ZONE_REMOVE or L.ZONE_ADD):format(here), zone = here }
 	end
-	local x, y = 0, 0
 	for index, spec in ipairs(specs) do
 		local button = WhenButton(index)
 		local on = spec.kind ~= nil and spec.kind == chosen
@@ -317,15 +309,10 @@ local function PaintWhen(entry)
 			end
 			ns.FillCard()
 		end
-		local width = button:GetWidth() or 60
-		if x > 0 and x + width > WHEN_WIDTH then x, y = 0, y + WHEN_BUTTON + 4 end
-		button:ClearAllPoints()
-		button:SetPoint("TOPLEFT", whenBox, "TOPLEFT", x, -y)
 		button:Show()
-		x = x + width + 4
 	end
 	for index = #specs + 1, #whenBox.buttons do whenBox.buttons[index]:Hide() end
-	local height = y + WHEN_BUTTON
+	local height = Skin.Flow(whenBox, whenBox.buttons, 0, 0, CARD_WIDTH, 4, 4)
 	-- (the zones chosen, under the buttons)
 	local words = chosen == "zone" and ns.WhenWords(entry.name) or nil
 	whenBox.zones:ClearAllPoints()
@@ -366,7 +353,7 @@ function ns.FillCard()
 		now, role = L.ROW_PIECES:format(summary.total), "muted"
 	end
 	-- The block under the heading: the pieces, or the name being written, or the icons to choose from.
-	local body, height = strip, strip:GetHeight()
+	local body, height = strip, 2 * STRIP_SQUARE + STRIP_GAP + 4 + math.ceil(U.Measure(strip.hint, "GetStringHeight", 12))
 	if card.mode == "rename" then
 		body, height = renameBox, 24
 	elseif card.mode == "icon" then
@@ -389,13 +376,13 @@ function ns.FillCard()
 			ns.FillCard()
 		end },
 		{ sign = { glyph = "reload" }, label = L.CARD_AGAIN, tip = L.ACT_UPDATE, run = function() ns.AskSave(entry.name) end },
-		{ sign = { file = RENAME_ICON }, label = L.CARD_RENAME_TILE, tip = (U.UsingPad and U.UsingPad()) and L.CARD_RENAME_TIP_PAD or L.CARD_RENAME_TIP, on = card.mode == "rename", stay = true, run = function()
+		{ sign = { glyph = "pencil" }, label = L.CARD_RENAME_TILE, tip = U.UsingPad() and L.CARD_RENAME_TIP_PAD or L.CARD_RENAME_TIP, on = card.mode == "rename", stay = true, run = function()
 			card.mode = card.mode ~= "rename" and "rename" or nil
 			ns.FillCard()
 			if card.mode == "rename" then
 				renameBox.input:SetText(entry.name)
 				-- (a name is written with a keyboard: the controller keeps its own navigation)
-				if not (U.UsingPad and U.UsingPad()) then
+				if not U.UsingPad() then
 					renameBox.input:SetFocus()
 					if renameBox.input.HighlightText then renameBox.input:HighlightText() end
 				end
@@ -418,12 +405,12 @@ function ns.FillCard()
 		card:Hide()
 		Skin.Ask(L.REMOVE_ASK:format(entry.name), function() ns.DeleteSet(id) end)
 	end }
-	-- (when it goes on by itself, said with what it is now)
+	-- (then when it goes on by itself: many zones are cut there, whole under "When")
 	local whenWords = ns.WhenWords(entry.name)
-	if whenWords then now = whenWords .. "  ·  " .. now end
+	if whenWords then now = now .. U.SEPARATOR .. whenWords end
 	card:Fill({ title = entry.name, titleColor = "gold", icon = entry.icon, now = now, body = body, bodyHeight = height,
-		tiles = tiles, rows = rows, keys = L.CARD_KEYS, minWidth = strip:GetWidth() })
-	Color(card.now, role)
+		tiles = tiles, rows = rows, keys = L.CARD_KEYS, minWidth = CARD_WIDTH })
+	card.now:SetTextColor(Skin.RGB(role))
 end
 
 -- Beside its row; again on the same outfit: closed.
@@ -483,23 +470,23 @@ local function Draw()
 			local whenWords = ns.WhenWords(set.name)
 			-- (what it is now in whole in the tip: the row may be too narrow for it)
 			row:Fill({ id = set.id, name = set.name, icon = set.icon, equipped = set.equipped, color = set.equipped and Skin.COLORS.gold or nil,
-				tip = { set.name, (whenWords and (whenWords .. "  ·  ") or "") .. text, (U.UsingPad and U.UsingPad()) and L.ROW_TIP_PAD or L.ROW_TIP } },
+				tip = { set.name, (whenWords and (whenWords .. U.SEPARATOR) or "") .. text, U.UsingPad() and L.ROW_TIP_PAD or L.ROW_TIP } },
 				set.equipped, {}, nil, nil, not set.equipped and L.ACT_WEAR or nil, function() ns.WearSet(set.id) end)
 			Decorate(row)
 			-- Two lines: its name, then what it is now.
 			row.name:ClearAllPoints()
 			row.name:SetPoint("LEFT", row.icon, "RIGHT", 10, 8)
 			row.name:SetPoint("RIGHT", row, "RIGHT", -inset, 8)
-			if whenWords then text = Skin.Colorize(whenWords, "gold") .. "  ·  " .. text end
+			if whenWords then text = Skin.Colorize(whenWords, "gold") .. U.SEPARATOR .. text end
 			row.state:ClearAllPoints()
 			row.state:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4)
 			row.state:SetPoint("RIGHT", row, "RIGHT", -inset, 0)
 			row.state:SetText(text)
-			Color(row.state, role)
+			row.state:SetTextColor(Skin.RGB(role))
 			row.state:Show()
 			row.number:SetText(offset + index <= 9 and tostring(offset + index) or "")
 			-- (no number keys under the controller)
-			row.number:SetShown(not (U and U.UsingPad and U.UsingPad()))
+			row.number:SetShown(not U.UsingPad())
 			row.worn:Set(set.equipped and L.CHIP_WORN or nil, "gold")
 		else
 			row:Fill(nil)
@@ -520,11 +507,7 @@ end
 
 -- Keys 1 to 9 while the mouse is over the window: the outfit of that number worn. Never in a fight (the game keeps
 -- the keys then); every other key goes on to the game.
-local function Keys(on)
-	on = on and not InCombatLockdown()
-	if window.EnableKeyboard then pcall(window.EnableKeyboard, window, on and true or false) end
-	if on and window.SetPropagateKeyboardInput then pcall(window.SetPropagateKeyboardInput, window, true) end
-end
+local function Keys(on) Skin.CardKeys(window, on) end
 
 local function OnKey(self, key)
 	if InCombatLockdown() then return end
@@ -538,21 +521,23 @@ local function OnKey(self, key)
 end
 
 -- Where the list begins, from the window's top (the game look: the heading in the game's bar, the list right under the
--- cog and the help), and what the window holds under the list: its note, its foot.
+-- cog and the help), and what the window holds under the list: its note, its foot (FOOT: its buttons on one line).
 local function ListTop(margin)
-	return (Skin.GameWindows and Skin.GameWindows()) and 30 or margin + 30 + 12
+	return Skin.GameWindows() and 30 or margin + 30 + 12
 end
-local UNDER_LIST = 6 + 28 + 12 + 36
+local FOOT = 36
+local UNDER_LIST = 6 + 28 + 12 + FOOT
+local UNDO_ROOM = 26 -- (kept beside the foot's buttons, the last change to undo or not: nothing moves as it comes)
 
 -- Where the pieces go for a size: the list takes the height, as many rows as fit.
 local function PlaceAll(self, width, height)
 	if not list then return end
 	local margin = self.margin
 	-- (the foot's buttons, in lines of the width that is left of the undo glyph; a second line takes room from the list)
-	local room = width - margin * 2 - 26
+	local room = width - margin * 2 - UNDO_ROOM
 	local tall = Skin.Flow(foot, foot.pieces, 0, 0, room, 8, 6)
 	foot:SetSize(room, tall)
-	list:Resize(width - margin * 2, height - ListTop(margin) - margin - UNDER_LIST - math.max(0, tall - 28))
+	list:Resize(width - margin * 2, height - ListTop(margin) - margin - (UNDER_LIST - FOOT) - tall)
 end
 
 -- Its pieces, made once (Skin.Window has made the frame, the heading, the cog and the "?").
@@ -560,7 +545,7 @@ local function Build(frame)
 	window = frame
 	local title, margin = frame.title, frame.margin
 	list = Skin.Table(window, {
-		width = WIDTH - margin * 2, rows = ROWS, most = 14, rowHeight = ROW_HEIGHT, action = 70, nameTitle = L.COL_OUTFIT, columns = {},
+		width = WIDTH - margin * 2, rows = ROWS, most = 14, rowHeight = Skin.ROW.rich, action = 70, nameTitle = L.COL_OUTFIT, columns = {},
 		padRight = true, padRightWord = L.PAD_CARD, -- (its right click: the outfit's card)
 		onClick = function(entry, mouse)
 			if mouse == "RightButton" then
@@ -574,7 +559,7 @@ local function Build(frame)
 		onDraw = Draw,
 	})
 	-- (the game look: the heading in the game's bar, the list right under the cog and the help)
-	if Skin.GameWindows and Skin.GameWindows() then list:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -ListTop(margin))
+	if Skin.GameWindows() then list:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -ListTop(margin))
 	else list:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -12) end
 	list.empty:SetText(L.EMPTY)
 	window.where = Skin.Text(window, "GameTooltipTextSmall", "muted")
@@ -594,6 +579,16 @@ local function Build(frame)
 	local moment = Skin.SmallButton(foot, L.FOR_MOMENT, function(self) ns.MomentMenu(self) end, L.FOR_MOMENT_DESC)
 	pole = Skin.SmallButton(foot, L.POLE_IN_HAND, function() ns.TogglePole() end, L.POLE_DESC)
 	foot.pieces = { save, moment, pole }
+	-- (it opens as wide as its three buttons side by side need; the kit widens it with the words' size by itself)
+	local widest = 0
+	for _, words in ipairs({ L.POLE_IN_HAND, L.WEAPONS_BACK }) do
+		pole:SetText(words)
+		pole:Fit()
+		widest = math.max(widest, pole:GetWidth())
+	end
+	local need = save:GetWidth() + 8 + moment:GetWidth() + 8 + widest + UNDO_ROOM + margin * 2
+	local spec = frame.spec
+	spec.width = math.max(spec.width, math.min(spec.maxWidth, math.ceil(need / (1 + math.max(0, Skin.TextScale() - 1) / 2))))
 	-- (the last change undone, at the far right: shown only when there is one)
 	window.undo = Skin.GlyphButton(window, "undo", 18, L.UNDO_DESC, function() ns.Undo() end)
 	window.undo:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -margin, margin + 4)
@@ -614,24 +609,24 @@ local function Build(frame)
 end
 
 local function Create()
-	local margin = Skin.Margin() + 8
-	local first = ListTop(margin) + margin + ROWS * ROW_HEIGHT + 18 + UNDER_LIST
+	local margin, rowHeight = Skin.Margin() + 8, Skin.ROW.rich
+	local first = ListTop(margin) + margin + ROWS * rowHeight + 18 + UNDER_LIST
 	-- (a window you stretch: more outfits shown; its least holds two rows and the foot's buttons)
 	Skin.Window({ name = "WandererOutfitsWindow", title = L.TITLE, settings = "ext:outfits", help = L.HELP_TIP, helpPad = L.HELP_TIP_PAD,
 		point = { "CENTER", UIParent, "CENTER", 0, 40 }, save = "outfitsPos", key = "outfits",
-		width = WIDTH, height = first, minWidth = MIN_WIDTH, minHeight = first - (ROWS - 2) * ROW_HEIGHT + 34 + 24, maxWidth = 900, maxHeight = first + 9 * ROW_HEIGHT,
+		width = WIDTH, height = first, minWidth = MIN_WIDTH, minHeight = first - (ROWS - 2) * rowHeight + 34 + 24, maxWidth = 900, maxHeight = first + 9 * rowHeight,
 		Build = Build, Layout = PlaceAll })
 end
 
 function ns.Toggle()
 	if not On() then return SayOff() end
 	if not window then Create() end
-	window:SetShown(not window:IsShown())
+	window:Toggle()
 end
 
 function ns.Open()
 	if not window then Create() end
-	window:Show()
+	window:Open()
 end
 ns.Window = function() return window end -- (tests)
 
@@ -668,8 +663,10 @@ function ns.FillSwitcher()
 	if ns.CanUndo() then rows[#rows + 1] = { text = L.UNDO, sign = "undo", run = function() ns.Undo() end } end
 	if #sets > MAX_OUTFITS then
 		rows[#rows + 1] = { text = L.SWITCH_MORE:format(#sets - MAX_OUTFITS), sign = "chevron", run = function() switcher:Hide() ns.Open() end }
+	elseif not sets[1] then
+		rows[#rows + 1] = { text = L.SWITCH_OPEN, sign = "chevron", run = function() switcher:Hide() ns.Open() end }
 	end
-	switcher:Fill({ title = L.TITLE, now = worn and L.SWITCH_NOW:format(worn) or (sets[1] and L.SWITCH_NONE or L.EMPTY),
+	switcher:Fill({ title = L.TITLE, now = worn and L.SWITCH_NOW:format(worn) or (sets[1] and L.SWITCH_NONE or L.SWITCH_EMPTY),
 		tiles = tiles, perRow = 5, minWidth = 266, keys = tiles[1] and L.SWITCH_KEYS:format(#tiles) or "", rows = rows[1] and rows or nil })
 end
 
@@ -698,8 +695,8 @@ function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.
 
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
-	-- (built on Wanderer's API 15: an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 37 then return W.Print(L.NEEDS_WANDERER) end -- (36: the kit's loading screen and figures)
+	-- (an older Wanderer is only asked to update, nothing of it is called)
+	if (W.API or 1) < 38 then return W.Print(L.NEEDS_WANDERER) end -- (38: the kit's scrolling area and the thousands)
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,
@@ -728,7 +725,7 @@ function ns.Init()
 			o.Under(o.Checkbox("outfits", "situations", L.SITUATIONS, L.SITUATIONS_DESC, ns.Changed), enabled, on)
 			o.Under(o.Checkbox("outfits", "suggest", L.SUGGEST, L.SUGGEST_DESC), enabled, on)
 			local onCast = o.Checkbox("outfits", "poleOnCast", L.POLE_ON_CAST, L.POLE_ON_CAST_DESC)
-			if type(onCast) == "table" then onCast.descPad = L.POLE_ON_CAST_DESC_PAD end -- (the double click is the mouse's)
+			onCast.descPad = L.POLE_ON_CAST_DESC_PAD -- (the double click is the mouse's)
 			o.Under(onCast, enabled, on)
 			-- (it acts on Wanderer's fishing double click: greyed while that is off, saying so)
 			o.Needs(onCast, function()
@@ -739,7 +736,7 @@ function ns.Init()
 			o.Under(onMount, enabled, on)
 			-- (the pole on cast already gives your weapons back on a mount: greyed then, saying so)
 			o.Needs(onMount, function()
-				local settings = Settings()
+				local settings = ns.Settings()
 				return not (settings and settings.poleOnCast)
 			end, L.MOUNT_IN_POLE_ON_CAST)
 		end,
@@ -767,8 +764,7 @@ function ns.Init()
 		if On() then ns.FillSwitcher() else switcher:Hide() end
 	end)
 	-- For Wanderer Bags: your outfits' pieces (never sold, their own section), those waiting in the bank.
-	WandererOutfits = { Pieces = function() return ns.PieceMap() end, BankPieces = function() return On() and ns.BankPieces() or {} end,
-		Toggle = function() ns.Toggle() end, Choose = function() ns.Choose() end }
+	WandererOutfits = { Pieces = function() return ns.PieceMap() end, BankPieces = function() return On() and ns.BankPieces() or {} end }
 	ns.TellBags()
 	ns.ready = true
 end

@@ -21,8 +21,7 @@ local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
--- (a game function this client may lack: nil then)
-local function API(name) return rawget(_G, name) end
+local API = ns.API -- (a game function this client may lack: nil then)
 
 local WIDTH, HEIGHT = 1120, 680 -- (at first; then as you leave it)
 local MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT = 940, 1700, 616, 1000
@@ -34,7 +33,7 @@ local MODEL_LEAST = 264 -- (the room your character is given before the columns 
 local SQUARE, SLOT_ROW, SLOT_GAP = 42, 50, 4
 local TOP = 112 -- (under the heading and the tabs)
 local GAME_TOP, GAME_RULE = 54, 7 -- (the game look: the heading in the game's bar, a line of its actions, the rule, the tabs)
-local HANDS_GAP = 16
+local STAGE_GAP = 12 -- (between a column of pieces and your character)
 local MORE_TABS = 32 -- (the side under a second row of tabs)
 local FACTS_BUTTONS = 110 -- (the game look: the heading's cross, cog and help, beside the game's window button)
 local ZOOM_LEAST, ZOOM_MOST, ZOOM_STEP = 0.8, 1.2, 0.08 -- (a little closer or further, never a close-up)
@@ -66,14 +65,10 @@ local hovered -- the piece under the mouse (Alt: what fits there)
 local drawSoon
 local enchants, enchantCount = {}, 0 -- a piece's enchant words by its link (false: none)
 
-local function Settings() return ns.Settings and ns.Settings() or nil end
 local function DB() return ns.DB() end
 
 -- Wanderer's sheet wanted: Outfits on, its setting on, and the game's not chosen for this character.
-local function On()
-	local settings = Settings()
-	return settings and settings.enabled and settings.sheet ~= false and true or false
-end
+local function On() return ns.On() and ns.Settings().sheet ~= false end
 local function GameChosen() return DB().sheetGame == true end
 local function Game() return rawget(_G, "CharacterFrame") end
 local function Doll() return rawget(_G, "PaperDollFrame") end
@@ -93,22 +88,22 @@ local closedInFight = false
 local lone = false
 local closedAt, loneAt -- (when the game's closed under the first state, or opened under the second: read by the key's hook)
 -- A line of the sheet's log (/wanderer fiche dump) when it is on.
-local function Log(step) if U.SheetLog then U.SheetLog(step) end end
-ns.SheetAway = Away
+local function Log(step) U.SheetLog(step) end
 
 local function Fighting()
 	return InCombatLockdown() or Clean(Safe(UnitAffectingCombat, "player")) and true or false
 end
 
--- A few words at the window's foot (a refusal, a full bag), gone after a while.
-local saidAt = 0
+-- A few words at the foot of the sheet or the inspection (a refusal, a full bag), gone after a while.
+function ns.SheetSay(owner, text, role)
+	owner.saidAt = (owner.saidAt or 0) + 1
+	local mine = owner.saidAt
+	owner.said:SetText(Skin.Colorize(text, role or "bad"))
+	owner.said:Show()
+	C_Timer.After(6, function() if owner.saidAt == mine then owner.said:SetText("") end end)
+end
 local function Say(text, role)
-	if not (window and text) then return end
-	saidAt = saidAt + 1
-	local mine = saidAt
-	window.said:SetText(Skin.Colorize(text, role or "bad"))
-	window.said:Show()
-	C_Timer.After(6, function() if saidAt == mine and window then window.said:SetText("") end end)
+	if window and text then ns.SheetSay(window, text, role) end
 end
 ns.SheetSaid = function() return window and window.said:GetText() or "" end -- (tests)
 
@@ -169,7 +164,6 @@ local function WearWords(slot)
 	local share = math.floor(current / most * 100)
 	if share <= LOW_WEAR then return L.SLOT_WORN:format(share) end
 end
-ns.WearWords = WearWords -- (tests)
 
 -- Its enchant in the game's own words (its tooltip's enchant line, "Enchanted:" left out); nil: none, or not known
 -- yet (asked again at the next drawing). Kept by link: a link carries its enchant. unit: whose piece (you unless said).
@@ -217,7 +211,7 @@ end
 -- framed in gold, the others stepping back, the game judging; nothing aimed: as they are.
 local function MarkFit(row)
 	local fits
-	if U.TargetFits and ItemLocation and ItemLocation.CreateFromEquipmentSlot then
+	if ItemLocation and ItemLocation.CreateFromEquipmentSlot then
 		local ok, location = pcall(ItemLocation.CreateFromEquipmentSlot, ItemLocation, row.slot)
 		if ok then fits = U.TargetFits(location) end
 	end
@@ -230,47 +224,51 @@ local function MarkFit(row)
 		row.fit:SetColorTexture(gold[1], gold[2], gold[3], 0.45)
 	end
 	if row.fit then row.fit:SetShown(fits == true) end
-	if ns.SheetAim then ns.SheetAim(row) end
+	ns.SheetAim(row)
 end
 -- While an item is aimed (an armor kit, a stone, a scroll): a click on a piece must reach the game as its own sheet
--- gives it, or the game blocks Wanderer. Over each place then, the game's own secure button, using that place as a
--- /use would (the item aimed goes on the piece); put away once nothing is aimed. Never changed in a fight (the
--- game forbids it): set again as the fight ends.
-local function Aim(row)
-	if row.aim then return row.aim end
-	-- (named, and beside its row rather than in it: the controller's A reaches only a named secure button directly, as a
-	-- mouse would, any other it clicks from our own code and the game blocks Wanderer)
-	local ok, button = pcall(CreateFrame, "Button", "WandererOutfitsAim" .. row.slot, row:GetParent(), "SecureActionButtonTemplate")
-	if not ok or not button then return nil end
-	button:SetAllPoints(row)
-	button:RegisterForClicks("AnyUp", "AnyDown")
-	button:SetAttribute("type", "item")
-	button:SetAttribute("item", tostring(row.slot))
-	-- (an aiming that ends in a fight leaves it shown until the fight ends: there, the game itself empties its action,
-	-- or a click would use the worn piece, a trinket say, instead of nothing)
-	local driver = rawget(_G, "RegisterAttributeDriver")
-	if driver then pcall(driver, button, "type", "[combat] ; item") end
-	button:SetFrameLevel(row:GetFrameLevel() + 5)
-	button:SetScript("OnEnter", function() local enter = row:GetScript("OnEnter") if enter then enter(row) end end)
-	button:SetScript("OnLeave", function() local leave = row:GetScript("OnLeave") if leave then leave(row) end end)
-	button:Hide()
-	row.aim = button
-	return button
-end
-local function Aiming() return Clean(Safe(rawget(_G, "SpellIsTargeting"))) and true or false end
+-- gives it, or the game blocks Wanderer. Over each place then, the game's own secure button (the kit's carrier, never a
+-- child of the sheet), using that place as a /use would (the item aimed goes on the piece); put away once nothing is aimed.
+local function Aiming() return Clean(Safe(API("SpellIsTargeting"))) and true or false end
 function ns.SheetAim(row)
+	-- (in a fight the carrier hides its buttons by itself: set again as it ends)
 	if InCombatLockdown() then return end
 	local aiming = Aiming()
-	local button = aiming and Aim(row) or row.aim
-	if button then button:SetShown(aiming) end
+	if aiming and not row.aim then
+		row.aim = Skin.SecureOver(window, row, "WandererOutfitsAim" .. row.slot, function()
+			return Aiming() and { "macro", "/use " .. row.slot } or nil
+		end, nil, { sound = false })
+	elseif row.aim then
+		row.aim:Refresh()
+	end
 	-- (the row left out of the controller's list while its button lies over it: the choice moves to that button, as it
 	-- goes back to the row when the aiming ends; Wanderer's Pad.lua, padIgnored)
-	row.padIgnored = (aiming and button) and true or nil
+	row.padIgnored = (aiming and row.aim) and true or nil
 end
 function ns.SheetMarkFits()
 	for _, row in ipairs(slots) do MarkFit(row) end
 	-- (the game says the aiming starts a moment before it counts it: looked at again just after)
 	C_Timer.After(0.05, function() for _, row in ipairs(slots) do MarkFit(row) end end)
+end
+
+-- The line under a piece: its item level beside the square, its enchant beyond (in green), its wear last (in red); the
+-- right column reads from its square too, so its words go the other way. Too long with a wear to say: the enchant leaves,
+-- then the level (both in the piece's tooltip), the wear always whole.
+local function FitLine(row)
+	local parts = row.parts
+	if not parts then return end
+	local function Write(level, enchant)
+		local list = {}
+		if level then list[#list + 1] = parts.level end
+		if enchant then list[#list + 1] = parts.enchant end
+		list[#list + 1] = parts.wear
+		if row.side == "right" then
+			for index = 1, math.floor(#list / 2) do list[index], list[#list + 1 - index] = list[#list + 1 - index], list[index] end
+		end
+		row.line:SetText(table.concat(list, U.SEPARATOR))
+		return not parts.wear or (U.Measure(row.line, "GetStringWidth", 0) or 0) <= row.textWidth
+	end
+	if not (Write(true, true) or Write(true, false)) then Write(false, false) end
 end
 
 -- A piece drawn at its place: its square, its name, the line under it (unit: whose piece; wear: its wear words, yours
@@ -281,6 +279,7 @@ local function DrawPiece(row, link, icon, unit, wear)
 	row.icon.texture:SetVertexColor(1, 1, 1)
 	if row.icon.texture.SetDesaturated then row.icon.texture:SetDesaturated(false) end
 	if not (link or icon) then
+		row.parts = nil
 		row.icon:Set(EmptyIcon(slot), nil)
 		row.icon:SetAlpha(EMPTY_ALPHA)
 		row.name:SetText("")
@@ -291,20 +290,12 @@ local function DrawPiece(row, link, icon, unit, wear)
 	row.icon:SetAlpha(1)
 	local quality = Clean(Safe(API("GetInventoryItemQuality"), unit, slot)) or (link and select(3, U.ItemInfo(link)))
 	row.icon:Set(icon or (link and U.ItemIcon(U.ItemID(link))), quality)
-	row.name:SetText(U.LinkName(link) or Clean((Safe(C_Item and C_Item.GetItemInfo or API("GetItemInfo"), link))) or SlotName(slot))
+	row.name:SetText(U.LinkName(link) or (link and U.ItemInfo(link)) or SlotName(slot))
 	row.name:SetTextColor(U.QualityColor(quality or 1))
-	-- Under it: its item level beside the square, its enchant beyond (in green), its wear last (in red); the right
-	-- column reads from its square too, so its words go the other way.
-	local parts = {}
-	local level = link and U.ItemLevel(link)
-	if level and level > 0 then parts[#parts + 1] = L.SLOT_LEVEL:format(level) end
-	local enchant = EnchantWords(slot, link, unit)
-	if enchant then parts[#parts + 1] = Skin.Colorize(enchant, "good") end
-	if wear then parts[#parts + 1] = Skin.Colorize(wear, "bad") end
-	if row.side == "right" then
-		for index = 1, math.floor(#parts / 2) do parts[index], parts[#parts + 1 - index] = parts[#parts + 1 - index], parts[index] end
-	end
-	row.line:SetText(table.concat(parts, U.SEPARATOR))
+	local level, enchant = link and U.ItemLevel(link), EnchantWords(slot, link, unit)
+	row.parts = { level = level and level > 0 and L.SLOT_LEVEL:format(level) or nil,
+		enchant = enchant and Skin.Colorize(enchant, "good") or nil, wear = wear and Skin.Colorize(wear, "bad") or nil }
+	FitLine(row)
 	FitBand(row)
 	return true
 end
@@ -326,7 +317,7 @@ local function FillSlot(row, changed)
 	end
 	-- (as the game's own square: red when broken or of no use now, grey while it moves)
 	if wear == L.SLOT_BROKEN or Clean(Safe(API("GetInventoryItemEquippedUnusable"), "player", slot)) then
-		row.icon.texture:SetVertexColor(0.9, 0.25, 0.25)
+		row.icon.texture:SetVertexColor(Skin.BarRGB("bad"))
 	end
 	if Clean(Safe(API("IsInventoryItemLocked"), slot)) and row.icon.texture.SetDesaturated then row.icon.texture:SetDesaturated(true) end
 	MarkFit(row)
@@ -393,22 +384,7 @@ ns.SheetPutOn = PutOn -- (tests)
 local function ToBags(slot)
 	if Fighting() and not FIGHT_SLOTS[slot] then return Say(L.IN_FIGHT) end
 	if ns.CursorBusy() then return end
-	local container = C_Container or {}
-	local target
-	for bag = 0, NUM_BAG_SLOTS or 4 do
-		local free, kind = Safe(container.GetContainerNumFreeSlots, bag)
-		free, kind = Clean(free), Clean(kind)
-		if not target and (free or 0) > 0 and (kind or 0) == 0 then target = bag end
-	end
-	if not target then return Say(rawget(_G, "ERR_INV_FULL") or L.BAGS_FULL) end
-	Safe(PickupInventoryItem, slot)
-	if not Clean(Safe(CursorHasItem)) then return end
-	if target == 0 then
-		Safe(PutItemInBackpack)
-	else
-		local inventory = Clean(Safe(container.ContainerIDToInventoryID or rawget(_G, "ContainerIDToInventoryID"), target))
-		if inventory then Safe(API("PutItemInBag"), inventory) end
-	end
+	ns.TakeOff(slot, { fight = true, say = Say })
 end
 ns.SheetToBags = ToBags -- (tests)
 
@@ -435,17 +411,15 @@ local function FitSquare(card, index)
 	square:RegisterForClicks("LeftButtonUp")
 	square:SetScript("OnEnter", function(self)
 		if not self.piece then return end
-		if Skin.ShowGameTip then
-			Skin.ShowGameTip(self, function(tip)
-				local piece = self.piece
-				if Safe(tip.SetBagItem, tip, piece.bag, piece.place) then return true end
-				if piece.link then
-					tip:SetHyperlink(piece.link)
-					return true
-				end
-				return false
-			end, "ANCHOR_RIGHT")
-		end
+		Skin.ShowGameTip(self, function(tip)
+			local piece = self.piece
+			if Safe(tip.SetBagItem, tip, piece.bag, piece.place) then return true end
+			if piece.link then
+				tip:SetHyperlink(piece.link)
+				return true
+			end
+			return false
+		end, "ANCHOR_RIGHT")
 	end)
 	square:SetScript("OnLeave", function(self) Skin.HideTip(self) end)
 	square:SetScript("OnClick", function(self)
@@ -502,9 +476,12 @@ function ns.ShowFitting(row, byAlt, again)
 	local rows = {}
 	if row.link then rows[1] = { text = L.TO_BAGS, run = function() ToBags(slot) end } end
 	local icon = Clean(Safe(GetInventoryItemTexture, "player", slot)) or EmptyIcon(slot)
+	-- (as wide as its line of words, beside the title's square: the count is at its end)
+	local words = pieces[1] and L.FITTING_COUNT:format(#pieces) or L.FITTING_NONE
+	card.now:SetText(words)
 	card:Fill({ title = SlotName(slot), icon = icon, quality = row.link and Clean(Safe(API("GetInventoryItemQuality"), "player", slot)) or nil,
-		now = pieces[1] and L.FITTING_COUNT:format(#pieces) or L.FITTING_NONE, body = pieces[1] and card.grid or nil,
-		bodyHeight = card.grid:GetHeight(), minWidth = width, rows = rows[1] and rows or nil })
+		now = words, body = pieces[1] and card.grid or nil, bodyHeight = card.grid:GetHeight(),
+		minWidth = math.max(width, math.ceil(U.Measure(card.now, "GetStringWidth", 0) or 0) + 46), rows = rows[1] and rows or nil })
 	-- (its title in gold: the place, not an item)
 	local gold = Skin.COLORS.gold
 	card.name:SetTextColor(gold[1], gold[2], gold[3])
@@ -518,7 +495,7 @@ ns.Fitting = function() return flyout end -- (tests)
 local function SlotEnter(self)
 	hovered = self
 	local anchor = self.side == "right" and "ANCHOR_LEFT" or "ANCHOR_RIGHT"
-	local shown = self.link and Skin.ShowGameTip and Skin.ShowGameTip(self, function(tip)
+	local shown = self.link and Skin.ShowGameTip(self, function(tip)
 		return Clean(Safe(tip.SetInventoryItem, tip, "player", self.slot)) and true or false
 	end, anchor)
 	if not shown then Skin.ShowTip(self, { { SlotName(self.slot), 1, 1, 1 } }, anchor) end
@@ -543,7 +520,7 @@ local function SlotClick(self, mouse)
 	if self.link and U.ItemClick(self.link) then return end
 	-- (an item aimed: putting it on a piece is the game's own action, through the secure button over the place;
 	-- never taken from here then, or the game blocks Wanderer. In a fight, where that button cannot be set: said)
-	if Clean(Safe(rawget(_G, "SpellIsTargeting"))) then
+	if Aiming() then
 		if InCombatLockdown() then Say(L.AIM_IN_FIGHT) end
 		return
 	end
@@ -577,7 +554,7 @@ local function MakeSlot(parent, slot, side, width, readOnly)
 	row.name = Skin.Text(row, "GameTooltipText", "text")
 	row.line = Skin.Text(row, "GameTooltipTextSmall", "soft")
 	for _, text in ipairs({ row.name, row.line }) do
-		if text.SetWordWrap then text:SetWordWrap(false) end
+		text:SetWordWrap(false)
 	end
 	ns.SizeSlot(row, width, SLOT_ROW)
 	row.band = row:CreateTexture(nil, "BACKGROUND")
@@ -612,18 +589,19 @@ local function MakeSlot(parent, slot, side, width, readOnly)
 		row.hover:SetColorTexture(1, 1, 1, 0.12)
 	end
 	row.hover:Hide()
+	local enter, leave = readOnly and ReadOnlyEnter or SlotEnter, readOnly and Skin.HideTip or SlotLeave
+	row:SetScript("OnEnter", function(self)
+		self.hover:Show()
+		Skin.FadingRule(self.band, BAND + 0.2, self.side == "right", BLACK)
+		enter(self)
+	end)
+	row:SetScript("OnLeave", function(self)
+		self.hover:Hide()
+		Skin.FadingRule(self.band, BAND, self.side == "right", BLACK)
+		leave(self)
+	end)
 	if readOnly then
 		row:SetScript("OnClick", function(self) if self.link then U.ItemClick(self.link) end end)
-		row:SetScript("OnEnter", function(self)
-			self.hover:Show()
-			Skin.FadingRule(self.band, BAND + 0.2, self.side == "right", BLACK)
-			ReadOnlyEnter(self)
-		end)
-		row:SetScript("OnLeave", function(self)
-			self.hover:Hide()
-			Skin.FadingRule(self.band, BAND, self.side == "right", BLACK)
-			Skin.HideTip(self)
-		end)
 		return row
 	end
 	row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -631,16 +609,6 @@ local function MakeSlot(parent, slot, side, width, readOnly)
 	row:SetScript("OnClick", SlotClick)
 	row:SetScript("OnDragStart", function(self) Take(self.slot) end)
 	row:SetScript("OnReceiveDrag", function(self) Take(self.slot) end)
-	row:SetScript("OnEnter", function(self)
-		self.hover:Show()
-		Skin.FadingRule(self.band, BAND + 0.2, self.side == "right", BLACK)
-		SlotEnter(self)
-	end)
-	row:SetScript("OnLeave", function(self)
-		self.hover:Hide()
-		Skin.FadingRule(self.band, BAND, self.side == "right", BLACK)
-		SlotLeave(self)
-	end)
 	-- (a controller: its top button is the right click, what fits there)
 	row.padRight, row.padRightWord = true, L.PAD_FITTING
 	return row
@@ -869,6 +837,7 @@ local function DrawTitles()
 		if entry then entry.color = chosen and Skin.COLORS.gold or Skin.COLORS.text end
 		row:Fill(entry, chosen)
 	end
+	list.empty:SetShown(#titles == 1)
 end
 
 local function DrawOutfits()
@@ -884,7 +853,7 @@ local function DrawOutfits()
 			local tip = { set.name }
 			local whenWords = ns.WhenWords(set.name)
 			if whenWords then tip[#tip + 1] = whenWords end
-			tip[#tip + 1] = (U.UsingPad and U.UsingPad()) and L.ROW_TIP_PAD or L.ROW_TIP
+			tip[#tip + 1] = U.UsingPad() and L.ROW_TIP_PAD or L.ROW_TIP
 			row:Fill({ id = set.id, name = set.name, icon = set.icon, equipped = set.equipped, color = set.equipped and Skin.COLORS.gold or nil, tip = tip },
 				set.equipped, {}, set.equipped and L.CHIP_WORN or nil, "gold", not set.equipped and L.ACT_WEAR or nil, function() ns.WearSet(set.id) end)
 		else
@@ -954,7 +923,7 @@ local function DrawHeading()
 	if className then
 		parts[#parts + 1] = U.ClassName(className, class)
 	end
-	window.who:SetText(table.concat(parts, "  ·  "))
+	window.who:SetText(table.concat(parts, U.SEPARATOR))
 	-- Your item level, as the game shows it (from level 10, as the game does).
 	local _, equipped = Safe(GetAverageItemLevel)
 	equipped = Clean(equipped)
@@ -983,6 +952,8 @@ local function Sync()
 	if placeGame then placeGame() end
 	if not DollShown() and closedInFight then closedInFight, closedAt = false, GetTime() end
 	if DollShown() and lone then lone, loneAt = false, GetTime() ns.SheetLoneKeys() end
+	-- (the game's opened on another page: ours is no longer alone, and goes)
+	if lone and Game() and Game():IsShown() then lone = false ns.SheetLoneKeys() end
 	if lone and not (On() and not GameChosen()) then lone = false ns.SheetLoneKeys() end
 	if Away() and closedInFight then
 		if window and window:IsShown() then window.quiet = true window:Hide() end
@@ -1023,7 +994,7 @@ local function Toggled(tab)
 		closedInFight = true
 	end
 end
-ns.SheetToggled = Toggled -- (tests)
+
 function ns.SheetLone() return lone end -- (tests)
 
 -- Ours alone out of a fight: the key of the sheet closes it (the game's, shut, would open out of sight). A button of ours bound
@@ -1076,12 +1047,12 @@ local function Reopen()
 	holder:Hide()
 	reopen = holder
 	-- (anySize: the button fills its holder and is still a button, never its background)
-	if Skin.PadWindow then Skin.PadWindow(holder, { side = true, anySize = true }) end
+	Skin.PadWindow(holder, { side = true, anySize = true })
 end
 
 local function Hook()
 	local sheet, doll = Game(), Doll()
-	if hooked or not (sheet and doll and Skin.AsideGameWindow) then return end
+	if hooked or not (sheet and doll) then return end
 	hooked = true
 	-- Kept off-screen for now, not tucked: the sheet is also the game's own page for reputation, currency and the others, shown
 	-- by its tabs and the micro button at any time (Away() only holds while ours is the one in use), and Sync below reads it.
@@ -1099,7 +1070,7 @@ ns.HookSheet = Hook -- (tests)
 function ns.SheetUseGame()
 	DB().sheetGame = true
 	Sync()
-	if ns.SideKeysApply then ns.SideKeysApply() end
+	ns.SideKeysApply()
 end
 
 -- Wanderer's sheet again, for this character: shown at once when the game's is open.
@@ -1107,7 +1078,7 @@ end
 function ns.SheetUseWanderer()
 	DB().sheetGame = nil
 	Sync()
-	if ns.SideKeysApply then ns.SideKeysApply() end
+	ns.SideKeysApply()
 end
 
 -- One of the game's pages (reputation, currency...), from a bookmark of the sheet's edge: the page in the side drawer, again the
@@ -1116,7 +1087,7 @@ function ns.SheetOpenPage(page)
 	Log("click " .. tostring(page))
 	-- (the page in Wanderer's side pane, beside the sheet; the game's own window only when the pane cannot: Side.lua)
 	-- (when it cannot, the bookmark itself was made a click on the game's own tab: Side.lua, SideKeys.lua; no call of ours)
-	if ns.SideToggle and ns.SideToggle(page) then return end
+	if ns.SideToggle(page) then return end
 	Log("drawer refused")
 	Sync()
 end
@@ -1189,12 +1160,19 @@ local function PlaceSheet(self, width, height)
 	local margin = self.margin
 	local top = self.top
 	local side = Skin.Within(math.floor(SIDE + (width - WIDTH) * 0.15 + 0.5), SIDE_LEAST, SIDE_MOST)
-	-- (never narrower than its tabs' words: larger words widen it)
-	local words = 0
-	for _, tab in ipairs(self.tabs.order) do words = words + U.Measure(tab.text, "GetStringWidth", 60) + (tab.gameTab and 40 or 0) + 8 end
+	-- (never narrower than its tabs' words: larger words widen it. The game's tabs, wide of their rounded sides, only as far
+	-- as the columns and your character keep their room: the kit draws them closer then)
+	local words, least, gameTabs = 0, 0, self.tabs.order[1].gameTab
+	for _, tab in ipairs(self.tabs.order) do
+		local wide = U.Measure(tab.text, "GetStringWidth", 60)
+		words, least = words + wide + (gameTabs and 44 or 8), least + wide + 10
+	end
+	if gameTabs then
+		words = math.min(words, math.max(least, width - margin * 2 - 24 - (2 * (COLUMN_LEAST + STAGE_GAP) + MODEL_LEAST)))
+	end
 	side = math.max(side, math.min(SIDE_MOST + 120, math.ceil(words)))
 	local area = width - margin * 2 - side - 24
-	local column = Skin.Within(math.floor((area - MODEL_LEAST - 24) / 2), COLUMN_LEAST, COLUMN_MOST)
+	local column = Skin.Within(math.floor((area - MODEL_LEAST) / 2) - STAGE_GAP, COLUMN_LEAST, COLUMN_MOST)
 	-- (the rows of pieces and the weapons' row share the height, down to the bottom margin: none closer than they touch)
 	local avail = height - (margin + top) - margin - 16
 	local pitch = math.floor((avail - 2 * SLOT_ROW) / 7)
@@ -1213,23 +1191,25 @@ local function PlaceSheet(self, width, height)
 		row:ClearAllPoints()
 		row:SetPoint("TOPRIGHT", stage, "TOPRIGHT", 0, -(index - 1) * pitch)
 	end
-	-- Your weapons under the pieces, side by side in the middle.
+	-- Your weapons under the pieces, side by side: the first under the left column, the last under the right one.
 	local hands = self.columns.hands
-	local handWidth = math.min(column, math.floor((area - (#hands - 1) * HANDS_GAP) / #hands))
-	local handsWidth = #hands * handWidth + (#hands - 1) * HANDS_GAP
+	local handWidth = math.min(column, math.floor((area - (#hands - 1) * STAGE_GAP) / #hands))
 	for index, row in ipairs(hands) do
 		ns.SizeSlot(row, handWidth, rowHeight)
 		row:ClearAllPoints()
-		row:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", math.floor((area - handsWidth) / 2) + (index - 1) * (handWidth + HANDS_GAP), -16)
+		row:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", math.floor((index - 1) * (area - handWidth) / math.max(1, #hands - 1)), -16)
 	end
-	-- (a piece's band by its words' new room)
+	-- (a piece's words and their band by their new room)
 	for _, row in ipairs(self.slotRows or slots) do
-		if row.band:IsShown() then FitBand(row) end
+		if row.band:IsShown() then
+			FitLine(row)
+			FitBand(row)
+		end
 	end
 	-- Your character between the columns, and the ground behind them.
 	self.model:ClearAllPoints()
-	self.model:SetPoint("TOPLEFT", stage, "TOPLEFT", column + 12, 0)
-	self.model:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -(column + 12), 0)
+	self.model:SetPoint("TOPLEFT", stage, "TOPLEFT", column + STAGE_GAP, 0)
+	self.model:SetPoint("BOTTOMRIGHT", stage, "BOTTOMRIGHT", -(column + STAGE_GAP), 0)
 	local ground = self.ground
 	local function Ground(texture, x, wide)
 		texture:ClearAllPoints()
@@ -1237,8 +1217,8 @@ local function PlaceSheet(self, width, height)
 		texture:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", x, 1)
 		texture:SetWidth(wide)
 	end
-	Ground(ground.left, 1, margin + column + 12 - 1)
-	Ground(ground.right, margin + area - column - 12, column + 24)
+	Ground(ground.left, 1, margin + column + STAGE_GAP - 1)
+	Ground(ground.right, margin + area - column - STAGE_GAP, column + STAGE_GAP * 2)
 	local middle, half = margin + math.floor(area / 2), math.floor((area - column * 2) / 2) + 60
 	Ground(ground.glowLeft, middle - half, half)
 	Ground(ground.glowRight, middle, half)
@@ -1253,9 +1233,23 @@ local function PlaceSheet(self, width, height)
 	self.said:ClearAllPoints()
 	self.said:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(margin + side + 24), margin + 4)
 	if self.factValues then ns.SheetPlaceFacts(self, width) end
-	for _, tabs in ipairs({ self.tabs, self.moreTabs }) do
-		tabs.fit = side
-		tabs:Layout()
+	local tabs, more = self.tabs, self.moreTabs
+	tabs.fit = side
+	tabs:Layout()
+	if more then
+		-- (the second row's words as far apart as the first's)
+		local function Words(bar)
+			local sum = 0
+			for _, tab in ipairs(bar.order) do sum = sum + tab:GetWidth() end
+			return sum
+		end
+		more.fit = side
+		more:Layout()
+		local gap = math.floor((tabs:GetWidth() - Words(tabs)) / math.max(1, #tabs.order - 1) + 0.5)
+		if not gameTabs then
+			more.fit = math.min(side, Words(more) + gap * (#more.order - 1) + 0.5)
+			more:Layout()
+		end
 	end
 	-- (each page: its list as tall as the room leaves it, past what stands under it; or its own fitting)
 	local room = height - (margin + top + (self.sideDown or 0)) - margin
@@ -1319,6 +1313,12 @@ function ns.SheetFacts(owner, values)
 	PlaceFacts(owner, owner:GetWidth() or 0)
 end
 
+-- Larger words: the heading's lines take more of its height, so all under it starts lower and the window grows as much
+-- (the game look: they are in the game's bar).
+function ns.SheetMore()
+	return Skin.GameWindows() and 0 or math.ceil(50 * (math.max(1, Skin.TextScale()) - 1))
+end
+
 -- The pieces the sheet and the inspection (InspectSheet.lua) share, on a window Skin.Window has made with its heading:
 -- the heading's line, the item level and its facts, the button of the game's window, the stage (two columns of pieces,
 -- the character, the weapons), the side for the pages under their rule, the words said at the foot. window.sideDown: the
@@ -1329,7 +1329,8 @@ function ns.SheetBuildStage(owner, spec)
 	-- (the game look: the heading in the game's bar, so all under it comes up, and the window as much shorter)
 	local game = Skin.GameWindows()
 	-- (window.topMore: the stage that much lower, a line of its own above it)
-	local top, ruleTop = (game and GAME_TOP or TOP) + (owner.topMore or 0), game and GAME_RULE or 66
+	local more = ns.SheetMore()
+	local top, ruleTop = (game and GAME_TOP or TOP) + (owner.topMore or 0) + more, (game and GAME_RULE or 66) + more
 	owner.top, owner.ruleTop = top, ruleTop
 	local margin, title = owner.margin, owner.title
 	owner.who = Skin.Text(owner, "GameTooltipText", "soft")
@@ -1416,8 +1417,7 @@ function ns.SheetBuildStage(owner, spec)
 	owner.model = spec.readOnly and Skin.Model3D(stage, { dress = true, facing = FACING, zoomLeast = ZOOM_LEAST, zoomMost = ZOOM_MOST,
 		zoomStep = ZOOM_STEP, tip = spec.modelTip, tipPad = spec.modelTipPad }) or MakeModel(stage)
 	-- (another window in front over this one: your character put away meanwhile, never drawn over it)
-	local share = rawget(Skin, "ShareModel")
-	if share then share(owner.model, owner) end
+	Skin.ShareModel(owner.model, owner)
 	-- Your weapons under it (and the ammunition, when this game has its place).
 	local hands = {}
 	for _, slot in ipairs(HAND_SLOTS) do hands[#hands + 1] = slot end
@@ -1503,6 +1503,7 @@ local function BuildSheet(frame)
 			C_Timer.After(0.2, DrawTitles)
 		end,
 		onDraw = DrawTitles })
+	pages.titles.list.empty:SetText(L.SHEET_NO_TITLE)
 	-- Your talents, your wealth, your statistics (Profile.lua).
 	ns.ProfilePages(window)
 end
@@ -1511,7 +1512,7 @@ function ns.CreateSheet()
 	if window then return window end
 	local game = Skin.GameWindows()
 	-- (the second row of tabs: as much taller, the pages keeping their room)
-	local first = HEIGHT + MORE_TABS - (TOP - (game and GAME_TOP or TOP))
+	local first = HEIGHT + MORE_TABS - (TOP - (game and GAME_TOP or TOP)) + ns.SheetMore()
 	-- (never taller than the screen: its foot always in reach)
 	local most = math.max(first, math.min(MAX_HEIGHT, (UIParent:GetHeight() or MAX_HEIGHT) - 48))
 	-- (the game look: the heading in the game's bar, so all under it comes up, and the window as much shorter)
@@ -1552,21 +1553,19 @@ function ns.CreateSheet()
 			if UISpecialFrames[index] == window:GetName() then table.remove(UISpecialFrames, index) end
 		end
 	end
-	if window.closeButton and not InCombatLockdown() then
-		window.closeSecure = Skin.SecureInside(window.closeButton, "WandererOutfitsClose", function()
-			local opener = window:IsShown() and Away() and ns.GameOpener()
-			return opener and { "click", opener } or nil
-		end, nil, { sound = false })
-	end
+	-- (made in a fight: the kit makes it as the fight ends)
+	Skin.SecureInside(window.closeButton, "WandererOutfitsClose", function()
+		local opener = window:IsShown() and Away() and ns.GameOpener()
+		return opener and { "click", opener } or nil
+	end, nil, { sound = false })
 	-- (its bookmarks and drawer: Side.lua)
-	if ns.SideAttach then ns.SideAttach(window) end
+	ns.SideAttach(window)
 	return window
 end
 ns.Sheet = function() return window end -- (tests)
 
 -- (Init only, once Wanderer's check has passed)
 function ns.InitSheet()
-	if not (Skin.AsideGameWindow and Skin.Card and Skin.Tabs and U.ItemClick) then return end
 	Hook()
 	-- (the game's sheet made later: hooked at its first opening)
 	if not hooked and API("ToggleCharacter") then

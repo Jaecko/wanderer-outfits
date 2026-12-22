@@ -44,7 +44,7 @@ end
 
 -- Your talents: the points of the three branches, and each one taken as "spell:ranks".
 local function Talents()
-	local tree = W.TalentTree and W.TalentTree()
+	local tree = W.TalentTree()
 	if not tree then return nil, "" end
 	local points, taken = { 0, 0, 0 }, {}
 	for _, node in ipairs(tree.nodes) do
@@ -104,8 +104,7 @@ end
 -- One record for each gear, level and talents: worn again, the same one, its numbers and its date read anew. The last
 -- in the list is what you wear.
 local function Record()
-	local settings = W.Settings and W.Settings("outfits")
-	if not (settings and settings.enabled and settings.gearLog) or U.HasFishingPole() then return end
+	if not (ns.On() and ns.Settings().gearLog) or U.HasFishingPole() then return end
 	-- (in a fight the game hides your numbers: once it is over)
 	if InCombatLockdown() then return U.AfterFight("outfits gear log", Record) end
 	local gear, worn = Gear()

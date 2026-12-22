@@ -30,20 +30,15 @@ local MOMENT_PIECES = {
 local SCAN_DELAY = 3 -- seconds after the bags settle
 local WEAR_WAIT = 4 -- seconds a piece is waited for before the outfit is made
 
-local function Settings() return ns.Settings and ns.Settings() or nil end
-local function On(key)
-	local settings = Settings()
-	return settings and settings.enabled and settings[key] ~= false or false
-end
+-- (its suggestions and reminders: the option)
+local function Suggests() return ns.On() and ns.Settings().suggest ~= false end
 -- A notice's click (also later, from Wanderer's list of recent notices): only while Outfits is on.
 local function WhileOn(action)
 	return function()
-		if On("enabled") then return action() end
-		W.Print(L.EXT_TURNED_OFF:format(L.TITLE))
+		if ns.On() then return action() end
+		ns.SayOff()
 	end
 end
--- (a notice still waiting its turn: dropped once Outfits is off)
-local function Shown() return On("enabled") end
 
 -- The character sheet's button ------------------------------------------------------------------------------------
 
@@ -67,12 +62,12 @@ local function SheetButton()
 			button:SetPoint("BOTTOMRIGHT", sheet, "BOTTOMRIGHT", -10, 10)
 		end
 		button:SetFrameLevel(((column or sheet):GetFrameLevel() or 1) + 20)
-		button:SetShown(On("enabled"))
+		button:SetShown(ns.On())
 	end
 	sheet:HookScript("OnShow", Place)
 	Place()
 	-- (Outfits turned off or on with the sheet open: the button follows at once)
-	if ns.OnChanged then ns.OnChanged(function() button:SetShown(On("enabled")) end) end
+	ns.OnChanged(function() button:SetShown(ns.On()) end)
 end
 
 -- Suggestions -------------------------------------------------------------------------------------------------------
@@ -131,29 +126,15 @@ function ns.MakeFromPiece(id)
 	C_Timer.After(0.5, Wait)
 end
 
--- Every outfit's pieces it takes, by item id.
-local function Taken()
-	local taken = {}
-	for _, entry in ipairs(ns.Sets()) do
-		for _, piece in ipairs(ns.Pieces(entry)) do
-			if piece.id and not piece.left then taken[piece.id] = true end
-		end
-	end
-	return taken
-end
-
--- An item's name for a notice: the game's, else the one Wanderer kept, else "..." while it comes (Wanderer's
--- Util.ItemLabel; an older Wanderer: asked for here); never its number.
-local function ItemLabel(id)
-	if U.ItemLabel then return (U.ItemLabel(id)) end
-	local name = U.ItemName(id)
-	if not name then U.LoadItem(id) end
-	return name or "..."
+local pieces -- item id -> { the names of the outfits taking it }, read again when the outfits change
+local function Pieces()
+	pieces = pieces or ns.PieceMap()
+	return pieces
 end
 
 -- Pieces made for a moment you carry or wear, no outfit taking them, never suggested to this character: one notice.
 function ns.Suggest()
-	if not On("suggest") or InCombatLockdown() then return end
+	if not Suggests() or InCombatLockdown() then return end
 	local told = ns.DB().suggested or {}
 	ns.DB().suggested = told
 	local found = {}
@@ -165,19 +146,14 @@ function ns.Suggest()
 		local id = U.ItemID(link)
 		if id and MOMENT_PIECES[id] then found[id] = true end
 	end
-	local taken
 	for id in pairs(found) do
-		if not told[id] then
-			taken = taken or Taken()
-			if not taken[id] then
-				told[id] = true
-				local piece = MOMENT_PIECES[id]
-				local name = ItemLabel(id)
-				W.Toast(L.SUGGEST_TITLE, L.SUGGEST_TEXT:format(name, L["WHEN_" .. piece.kind:upper()]),
-					{ kind = "outfits", kindName = L.ADDON, icon = U.ItemIcon(id), hint = L.SUGGEST_HINT,
-						onClick = WhileOn(function() ns.MakeFromPiece(id) end), still = Shown })
-				return -- (one at a time: the next one later)
-			end
+		if not told[id] and not Pieces()[id] then
+			told[id] = true
+			local piece = MOMENT_PIECES[id]
+			W.Toast(L.SUGGEST_TITLE, L.SUGGEST_TEXT:format((U.ItemLabel(id)), L["WHEN_" .. piece.kind:upper()]),
+				{ kind = "outfits", kindName = L.ADDON, icon = U.ItemIcon(id), hint = L.SUGGEST_HINT,
+					onClick = WhileOn(function() ns.MakeFromPiece(id) end), still = ns.On })
+			return -- (one at a time: the next one later)
 		end
 	end
 end
@@ -208,9 +184,10 @@ local function OnEquipment(slot)
 	local before = seen and seen[slot]
 	seen = worn
 	-- (Outfits off: nothing offered)
-	if not (slot and before and On("enabled")) or ns.Dressing() or InCombatLockdown() then return end
+	if not (slot and before and ns.On()) or ns.Dressing() or InCombatLockdown() then return end
 	local now = worn[slot]
-	if not now or ns.Same(now, before) then return end
+	-- (the pole in hand: for the time of fishing, never an upgrade)
+	if not now or ns.Same(now, before) or U.IsFishingPole(U.ItemID(now)) then return end
 	-- (a piece of another outfit: a change of outfits, not an upgrade)
 	for _, set in ipairs(ns.DB().sets) do
 		for _, link in pairs(set.slots or {}) do
@@ -223,7 +200,7 @@ local function OnEquipment(slot)
 	for _, set in ipairs(sets) do names[#names + 1] = set.name end
 	W.Toast(L.UPDATE_TITLE, L.UPDATE_TEXT:format(U.LinkName(now) or "?", U.LinkName(before) or "?", table.concat(names, ", ")),
 		{ kind = "outfits", kindName = L.ADDON, icon = U.ItemIcon(U.ItemID(now)), hint = L.UPDATE_HINT,
-			onClick = WhileOn(function() ns.ReplaceIn(sets, slot, now) end), still = Shown })
+			onClick = WhileOn(function() ns.ReplaceIn(sets, slot, now) end), still = ns.On })
 end
 ns.OnEquipment = OnEquipment -- (tests)
 
@@ -231,7 +208,7 @@ ns.OnEquipment = OnEquipment -- (tests)
 
 -- Entering a dungeon or a ready check: a piece made for a moment you still wear (not put on by a moment now) said.
 function ns.StillWorn()
-	if not On("suggest") then return end
+	if not Suggests() then return end
 	local state = ns.SituationState()
 	for slot, link in pairs(ns.Worn()) do
 		local id = U.ItemID(link)
@@ -239,7 +216,7 @@ function ns.StillWorn()
 			-- (undone only when the last change put it there: never a change of other slots, the weapons...)
 			W.Toast(L.STILL_WORN_TITLE, L.STILL_WORN_TEXT:format(U.LinkName(link) or "?"),
 				{ kind = "outfits", kindName = L.ADDON, icon = U.ItemIcon(id), hint = ns.CanUndo(slot) and L.STILL_WORN_UNDO or L.STILL_WORN_CHOOSE,
-					onClick = WhileOn(function() if ns.CanUndo(slot) then ns.Undo() else ns.Choose() end end), still = Shown })
+					onClick = WhileOn(function() if ns.CanUndo(slot) then ns.Undo() else ns.Choose() end end), still = ns.On })
 			return
 		end
 	end
@@ -247,33 +224,26 @@ end
 
 -- Without Wanderer Bags -----------------------------------------------------------------------------------------------
 
-local pieces -- item id -> { outfit names }, read again when the outfits change
-local function Pieces()
-	pieces = pieces or ns.PieceMap()
-	return pieces
-end
 local function BagsThere() return type(WandererBags) == "table" end
 -- (its own squares say it: only while its window has the bags, not turned off)
 local function BagsSayIt()
 	if not BagsThere() then return false end
-	local settings = W.Settings and W.Settings("bags")
+	local settings = W.Settings("bags")
 	return settings and settings.enabled and true or false
 end
 
 local function InitWithoutBags()
 	ns.OnChanged(function() pieces = nil end)
-	-- (an outfit's piece is never junk)
-	if W.AddJunkRule then
-		W.AddJunkRule(function(id)
-			if On("enabled") and not BagsThere() and id and Pieces()[id] then return false end
-		end)
-	end
+	-- (an outfit's piece is never junk, Outfits off too: they stay your outfits)
+	W.AddJunkRule(function(id)
+		if not BagsThere() and id and Pieces()[id] then return false end
+	end)
 	U.OnItemTooltip(function(tooltip, id)
-		if not (On("enabled") and id and not BagsSayIt()) then return false end
+		if not (ns.On() and id and not BagsSayIt()) then return false end
 		local names = Pieces()[id]
 		if not names then return false end
 		local c = Skin.COLORS.label
-		if U.TooltipBlock then U.TooltipBlock(tooltip) end
+		U.TooltipBlock(tooltip)
 		tooltip:AddLine(L.IN_OUTFITS:format(table.concat(names, ", ")), c[1], c[2], c[3], true)
 		return true
 	end)

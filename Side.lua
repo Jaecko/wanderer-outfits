@@ -24,8 +24,9 @@ local D = ns.SideData
 local WIDTH, MIN_WIDTH, MAX_WIDTH = 440, 340, 640 -- the drawer, stuck to the sheet's edge: its width is yours (this character's)
 local TAB_W, TAB_H = 44, 42 -- a bookmark on its outer edge
 local SLIDE = 0.17 -- seconds to come out or go in
-local ROW = 44 -- a line of the list
+local ROW = 44 -- a line of the list (taller with larger words: Build)
 local VALUE = 112 -- its value, at the right
+local EDGE = 8 -- (the air kept at a line's right end)
 local DETAIL_BASE = 109 -- the detail under the list, with no action line and no other character (see DrawDetail)
 local ACTION_ROW = 26 -- a line of its actions
 local detailHeight = DETAIL_BASE
@@ -42,8 +43,7 @@ local On, PanelOff, retired, clip
 -- The room the drawer slides in, past what it needs: its frame's edges, the game's title bar over its top, drawn outside its rect.
 local CLIP_TOP, CLIP_BOTTOM, CLIP_OUT = 40, 24, 24
 local told, broken = false, nil
--- The pieces of the kit the pane is made of.
-local PIECES = { "Window", "CreateWindow", "Header", "Tabs", "Table", "Beside", "CreateInput", "SmallButton", "ProgressLine", "PadWindow", "Rule", "Caps" }
+
 local progress, going = 0, 0 -- how far out of the sheet's edge (0 to 1) and where it is going
 local slider = CreateFrame("Frame")
 local function Still()
@@ -70,36 +70,28 @@ local function PickSide()
 end
 
 local function Usable()
-	return D ~= nil and Skin ~= nil and On() and not PanelOff()
+	return On() and not PanelOff()
 end
 
 -- Whether the drawer can open now (what SideOpen would not refuse before trying): else the bookmarks click the game's own page.
-local function CanOpen()
-	if not Usable() or broken then return false end
-	for _, piece in ipairs(PIECES) do
-		if not Skin[piece] then return false end
-	end
-	return true
-end
-ns.SideCanOpen = CanOpen
+local function CanOpen() return Usable() and not broken end
 
 function ns.SidePlaceTabs()
 	if not (tabs and owner) then return end
-	-- (the bookmarks are secure buttons: none placed, shown or hidden in a fight; again at its end)
-	if InCombatLockdown() then
-		U.AfterFight("outfitsSide", function() ns.SideAfterFight() end)
-		return
-	end
 	local drawer = side ~= nil and side:IsShown()
 	local anchor = drawer and side or owner
 	local left = drawer and side.onLeft or leftSide
 	local shown = owner:IsShown() and Usable()
 	local visible = 0
+	local r, g, b, opacity = Skin.WindowColors()
+	if tabs.look then r, g, b, opacity = 0, 0, 0, 0.6 end
 	for _, tab in ipairs(tabs.order) do
 		-- (a page the game does not have: no bookmark)
 		local has = rawget(_G, D.pages[tab.key].frame) ~= nil
 		tab:SetShown(shown and has)
-		if tab.over then tab.over:Refresh() end -- (after the tab is shown: what it does read for the tab as it is)
+		tab.ground:SetColorTexture(r, g, b, opacity)
+		-- (after the tab is shown: what it does read for the tab as it is; in a fight as it was, the kit reads it again after)
+		if tab.over and not InCombatLockdown() then tab.over:Refresh() end
 		if shown and has then
 			visible = visible + 1
 			local out = tab.chosen and 5 or 0
@@ -128,7 +120,7 @@ local function MakeTabs()
 			Skin.Play("click")
 			-- (the drawer, or the game's own tab clicked by this button before us when it cannot be: the drawer then refuses,
 			-- and says why in the sheet's log)
-			if ns.SheetOpenPage then ns.SheetOpenPage(frame) else ns.SideToggle(frame) end
+			ns.SheetOpenPage(frame)
 		end
 		-- (our own button; the kit lays a secure one over it, from outside the sheet, when the game's tab must be the click)
 		local tab = CreateFrame("Button", nil, owner)
@@ -143,7 +135,7 @@ local function MakeTabs()
 		tab.padHeading, tab.padOutside = true, true -- (it stands beside the sheet)
 		tab.ground = tab:CreateTexture(nil, "BACKGROUND")
 		tab.ground:SetAllPoints()
-		if tabs.look then tab.ground:SetColorTexture(0, 0, 0, 0.6) else tab.ground:SetColorTexture(0.05, 0.06, 0.08, 0.92) end
+
 		tab.icon = Skin.Icon(tab, 30)
 		tab.icon:SetPoint("CENTER", tab, "CENTER", 0, 0)
 		tab.icon:Set(D.TabIcon(key))
@@ -166,7 +158,7 @@ local function MakeTabs()
 			tab.chosen = on
 			tab:SetAlpha(on and 1 or 0.72)
 			tab.mark:SetShown(on)
-			local c = on and Skin.COLORS.gold or { 1, 1, 1 }
+			local c = on and Skin.COLORS.gold or Skin.COLORS.text
 			tab.icon.edges.Color(c[1], c[2], c[3], on and 1 or 0.2)
 		end
 		ns.SidePlaceTabs()
@@ -176,7 +168,6 @@ end
 
 -- The controller back on a page's bookmark (the drawer shut by its button: the focus goes where it came from).
 function ns.SideFocusTab(key)
-	if not (Skin and Skin.PadChoose) then return end
 	-- (a moment after the controller's own turn to the sheet, which comes with the drawer's hiding)
 	C_Timer.After(0, function()
 		C_Timer.After(0, function()
@@ -187,10 +178,7 @@ function ns.SideFocusTab(key)
 end
 function ns.SideTabs() return tabs end
 
-function On()
-	local settings = ns.Settings and ns.Settings()
-	return settings and settings.enabled and true or false
-end
+function On() return ns.On() end
 
 -- (the game's rule that turns its character panel off: its pages are not ours to show either)
 function PanelOff()
@@ -218,12 +206,18 @@ end
 function ns.SideWidth()
 	if side then return side:GetWidth() end
 	local kept = ns.DB().side and ns.DB().side.size
-	return Skin and Skin.Within(tonumber(kept and kept[1]) or WIDTH, MIN_WIDTH, MAX_WIDTH) or WIDTH
+	return Skin.Within(tonumber(kept and kept[1]) or WIDTH, MIN_WIDTH, MAX_WIDTH)
 end
 
 -- Reading ----------------------------------------------------------------------------------------------------------
 
+-- (reading opens the game's closed headers and shuts them again: the events that gives are ours, not a change to read again)
+local reading = false
 local function Read(key)
+	if not reading then
+		reading = true
+		C_Timer.After(0, function() reading = false end)
+	end
 	local ok, snap = pcall(function() return D.pages[key].Read() end)
 	if not ok or type(snap) ~= "table" then snap = { groups = {}, figures = {}, empty = L.SIDE_UNAVAILABLE } end
 	snap.groups, snap.figures = snap.groups or {}, snap.figures or {}
@@ -316,7 +310,13 @@ local function Choose(entry)
 	ns.SideDraw()
 end
 
-local GREY = { 0.6, 0.6, 0.62 }
+-- (the value at a line's top right, so what comes next may run under it to the line's end; alone on its line, in the middle;
+-- the kit's table puts its columns back as its width changes: said again then)
+local function PlaceValue(row)
+	local value = row.cells.value
+	value:ClearAllPoints()
+	if row.lone then value:SetPoint("RIGHT", row, "RIGHT", -EDGE, 0) else value:SetPoint("TOPRIGHT", row, "TOPRIGHT", -EDGE, -5) end
+end
 
 -- A line of the list drawn beyond what the kit's table does: its words under its name, its bar, a star when it is
 -- pinned; a header with its fold sign.
@@ -341,14 +341,26 @@ local function Dress(row, entry)
 		end
 		return
 	end
+	local after = entry.shownNext ~= nil and entry.shownNext ~= ""
+	row.lone = entry.share == nil and not after
+	PlaceValue(row)
+	-- (the name takes all the value shown leaves)
+	local value = row.cells.value
+	local right = -(EDGE + 12 + math.ceil(math.min(value:GetWidth() or VALUE, U.Measure(value, "GetStringWidth", VALUE) or VALUE)))
 	row.name:ClearAllPoints()
-	row.name:SetPoint("TOPLEFT", row, "TOPLEFT", ROW + 6, -5)
-	row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -(VALUE + 8), -5)
-	local color = entry.color or (entry.grey and GREY)
+	if row.lone then
+		row.name:SetPoint("LEFT", row, "LEFT", ROW + 6, 0)
+		row.name:SetPoint("RIGHT", row, "RIGHT", right, 0)
+	else
+		row.name:SetPoint("TOPLEFT", row, "TOPLEFT", ROW + 6, -5)
+		row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", right, -5)
+	end
+	local color = entry.color or (entry.grey and Skin.COLORS.muted)
 	if color then row.name:SetTextColor(color[1], color[2], color[3]) end
-	row.cells.value:SetTextColor(color and color[1] or 1, color and color[2] or 1, color and color[3] or 1)
+	color = color or Skin.COLORS.text
+	value:SetTextColor(color[1], color[2], color[3])
 	row.next:SetText(entry.shownNext or "")
-	row.next:SetShown(entry.shownNext ~= nil and entry.shownNext ~= "")
+	row.next:SetShown(after)
 	if entry.share ~= nil then
 		row.bar:Set(entry.share)
 		local c = entry.share >= 1 and Skin.COLORS.good or Skin.COLORS.gold
@@ -378,7 +390,10 @@ local function DrawList()
 		Dress(row, row.entry)
 	end
 	local empty = list.empty
-	if flat[1] then
+	-- (what the game has yet to send: the kit's loading words, never an empty page that looks final)
+	local waits = snapshot and snapshot.loading and not flat[1]
+	if waits then list.loading:Start(snapshot.empty) else list.loading:Stop() end
+	if flat[1] or waits then
 		empty:Hide()
 	else
 		empty:SetText(snapshot and (search ~= "" and L.SIDE_NO_MATCH or snapshot.empty) or "")
@@ -390,29 +405,42 @@ end
 
 local function DrawBand()
 	local figures = snapshot and snapshot.figures or {}
-	-- (a pinned statistic joins the figures of its page: what you follow, at a glance)
-	local list = {}
+	-- (a pinned statistic joins the figures of its page: what you follow, at a glance; the first of the list, those without
+	-- room in the last one's tip)
+	local list, more = {}, {}
 	for _, fig in ipairs(figures) do list[#list + 1] = fig end
 	if snapshot and snapshot.pinsInBand then
-		for id in pairs(Pins()) do
-			local entry = Find(id)
-			if entry and #list < 4 then list[#list + 1] = { label = entry.name, value = entry.value, tip = entry.name } end
+		local pins = Pins()
+		for _, group in ipairs(snapshot.groups) do
+			for _, entry in ipairs(group.entries) do
+				if pins[entry.id] then
+					if #list < #side.figures then list[#list + 1] = { label = entry.name, value = entry.value, tip = entry.name }
+					else more[#more + 1] = L.SIDE_PAIR:format(entry.name, entry.value) end
+				end
+			end
 		end
 	end
-	local count = math.min(4, #list)
-	local width = (side.band:GetWidth() > 10 and side.band:GetWidth() or ns.SideWidth() - 40) / math.max(1, count)
+	local width = side.band:GetWidth() > 10 and side.band:GetWidth() or ns.SideWidth() - 40
+	local count, used = math.min(#side.figures, #list), 0
+	local soft = Skin.COLORS.soft
 	for index, slot in ipairs(side.figures) do
 		local fig = list[index]
-		slot:SetShown(fig ~= nil and index <= count)
+		slot:SetShown(fig ~= nil)
 		if fig then
-			slot:ClearAllPoints()
-			slot:SetPoint("TOPLEFT", side.band, "TOPLEFT", (index - 1) * width, 0)
-			slot:SetSize(width - 6, BAND)
 			slot.label:SetText(Skin.GameWindows() and fig.label or U.Upper(fig.label))
 			slot.value:SetText(fig.value or "")
-			slot.tip = { fig.label, { fig.value or "", 1, 1, 1 }, fig.tip and { fig.tip, 0.7, 0.7, 0.7 } or nil }
+			slot.need = math.min(width, math.ceil(math.max(U.Measure(slot.label, "GetStringWidth", 40), U.Measure(slot.value, "GetStringWidth", 40))) + 2)
+			used = used + slot.need
+			slot.tip = { fig.label, { fig.value or "", 1, 1, 1 }, fig.tip and { fig.tip, soft[1], soft[2], soft[3] } or nil }
+			if index == count then
+				for _, words in ipairs(more) do slot.tip[#slot.tip + 1] = { words, soft[1], soft[2], soft[3] } end
+			end
 		end
 	end
+	-- (each as wide as its words, the room left shared between them; too many for one line: on two)
+	local spare = math.max(0, (width - used - 12 * (count - 1)) / math.max(1, count))
+	for index = 1, count do side.figures[index]:SetSize(side.figures[index].need + spare, BAND) end
+	side.band:SetHeight(math.max(BAND, Skin.Flow(side.band, side.figures, 0, 0, width + 1, 12, 4)))
 end
 
 -- The detail --------------------------------------------------------------------------------------------------------
@@ -422,7 +450,7 @@ local function Others(entry)
 	if not others[1] then return nil, nil end
 	local parts, all = {}, {}
 	for index, one in ipairs(others) do
-		local line = one.name .. " : " .. one.text
+		local line = L.SIDE_PAIR:format(one.name, one.text)
 		all[#all + 1] = line
 		if index <= 2 then parts[#parts + 1] = line end
 	end
@@ -455,18 +483,12 @@ local function Actions(entry)
 	return list
 end
 
--- (the value at a line's top right, so what comes next may run under it to the line's end; the kit's table puts its columns
--- back as its width changes: said again then)
-local function PlaceValue(row)
-	row.cells.value:ClearAllPoints()
-	row.cells.value:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -5)
-end
 
 -- The list's rows for the room the detail leaves them.
 local function FitList()
 	if fitting or not (side and owner) then return end
 	local margin = Skin.Margin() + 8
-	local used = margin + 26 + 8 + BAND + 6 + 22 + 6
+	local used = margin + 26 + 8 + side.band:GetHeight() + 6 + 22 + 6
 	fitting = true
 	side.list:Resize(side:GetWidth() - margin * 2, math.max(ROW, (owner:GetHeight() or 0) - used - detailHeight - margin - 8))
 	for _, row in ipairs(side.list.rows) do PlaceValue(row) end
@@ -476,7 +498,10 @@ end
 local function DrawDetail()
 	local detail = side.detail
 	local entry = Find(picked)
-	detail.empty:SetShown(entry == nil)
+	-- (nothing in the list: its own words alone, no detail to choose)
+	local none = entry == nil and not flat[1]
+	detail.empty:SetShown(entry == nil and not none)
+	detail.rule:SetShown(not none)
 	for _, part in ipairs({ detail.title, detail.value, detail.bar, detail.next, detail.text, detail.others, detail.pin }) do part:SetShown(entry ~= nil) end
 	detail.othersTip:SetShown(false)
 	detail.textTip:SetShown(false)
@@ -485,10 +510,12 @@ local function DrawDetail()
 		if button.over and not InCombatLockdown() then button.over:Hide() end
 	end
 	if not entry then
-		detailHeight = DETAIL_BASE
-		detail:SetHeight(detailHeight)
+		detailHeight = none and 0 or DETAIL_BASE
+		detail:SetHeight(math.max(1, detailHeight))
 		return FitList()
 	end
+	detail.title:SetText("A")
+	local oneLine = U.Measure(detail.title, "GetStringHeight", 14)
 	detail.title:SetText(entry.name or "")
 	if entry.color then detail.title:SetTextColor(entry.color[1], entry.color[2], entry.color[3]) else detail.title:SetTextColor(Skin.COLORS.gold[1], Skin.COLORS.gold[2], Skin.COLORS.gold[3]) end
 	detail.value:SetText(entry.value or "")
@@ -496,6 +523,12 @@ local function DrawDetail()
 	local inner = detail:GetWidth() > 10 and detail:GetWidth() or (ns.SideWidth() - 40)
 	local valueWidth = U.Measure(detail.value, "GetStringWidth", 60)
 	detail.title:SetWidth(math.max(60, inner - 24 - 8 - valueWidth - 8))
+	-- (a long name on two lines, whole: what stands under it goes down as much)
+	local extra = math.max(0, math.ceil(U.Measure(detail.title, "GetStringHeight", 14) - oneLine))
+	for _, part in ipairs({ detail.bar, detail.next, detail.text }) do
+		part:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, part.top - extra)
+		part:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, part.top - extra)
+	end
 	local pinned = Pins()[entry.id] == true
 	detail.pin.role = pinned and "gold" or "label"
 	detail.pin:Tint(detail.pin.role)
@@ -549,7 +582,7 @@ local function DrawDetail()
 	-- (a line of actions as tall as its buttons: larger words make them taller)
 	local lineHeight = ACTION_ROW
 	for index = 1, #actions do lineHeight = math.max(lineHeight, (detail.buttons[index]:GetHeight() or 0) + 6) end
-	detailHeight = DETAIL_BASE + (others and 16 or 0) + rows * lineHeight
+	detailHeight = DETAIL_BASE + extra + (others and 16 or 0) + rows * lineHeight
 	detail:SetHeight(detailHeight)
 	for index, action in ipairs(actions) do
 		local button = detail.buttons[index]
@@ -634,7 +667,6 @@ function refresh()
 	if picked and not Find(picked) then picked = nil end
 	ns.SideDraw()
 end
-ns.SideRefresh = refresh
 
 -- Group to group: the list put at the next (or previous) header, its first line chosen.
 local function Jump(step)
@@ -683,6 +715,7 @@ end
 local function Build(frame)
 	side = frame
 	side.padTakes = true
+	ROW = math.floor(44 * (1 + (math.max(1, Skin.TextScale()) - 1) * 0.8) + 0.5) -- (as the kit's own lines grow)
 	local margin = frame.margin
 	side.game = Skin.GameWindows() and true or false
 	local title = Skin.Text(side, "GameFontNormalLarge", "gold")
@@ -740,15 +773,17 @@ local function Build(frame)
 		end,
 		onDraw = function() ns.SideDraw() end })
 	side.list:SetPoint("TOPLEFT", side.search, "BOTTOMLEFT", 0, -6)
+	side.list.loading = Skin.Loading(side.list)
+	side.list.loading:SetPoint("TOP", side.list, "TOP", 0, -50)
 	side.list:EachRow(function(row)
 		PlaceValue(row)
 		row.next = Skin.Text(row, "GameTooltipTextSmall", "muted")
 		row.next:SetWordWrap(false)
-		row.next:SetPoint("TOPLEFT", row, "TOPLEFT", ROW + 6, -22)
-		row.next:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -22)
+		row.next:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -3)
+		row.next:SetPoint("RIGHT", row, "RIGHT", -EDGE, 0)
 		row.bar = Skin.ProgressLine(row, 3)
 		row.bar:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", ROW + 6, 4)
-		row.bar:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -8, 4)
+		row.bar:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -EDGE, 4)
 		row.pin = Skin.Glyph(row, "star", 11, "OVERLAY")
 		row.pin:SetPoint("TOPLEFT", row, "TOPLEFT", 2, -2)
 		local c = Skin.COLORS.gold
@@ -794,6 +829,7 @@ local function Build(frame)
 	local line = Skin.Rule(detail, false, 0.16)
 	line:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, 0)
 	line:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, 0)
+	detail.rule = line
 	detail.empty = Skin.Text(detail, "GameTooltipText", "muted")
 	detail.empty:SetPoint("TOP", detail, "TOP", 0, -50)
 	detail.empty:SetText(L.SIDE_PICK)
@@ -810,22 +846,18 @@ local function Build(frame)
 	detail.title = Skin.Text(detail, "GameFontNormal", "gold")
 	detail.title:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -10)
 	detail.title:SetWidth(200)
-	detail.title:SetWordWrap(false)
+	detail.title:SetJustifyV("TOP")
+	detail.title:SetMaxLines(2)
 	detail.value = Skin.Text(detail, "GameTooltipText", "text")
 	detail.value:SetPoint("TOPRIGHT", detail.pin, "TOPLEFT", -8, -2)
 	detail.value:SetJustifyH("RIGHT")
 	detail.bar = Skin.ProgressLine(detail, 5)
-	detail.bar:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -30)
-	detail.bar:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -30)
 	detail.next = Skin.Text(detail, "GameTooltipTextSmall", "soft")
-	detail.next:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -40)
-	detail.next:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -40)
 	detail.next:SetJustifyV("TOP")
 	detail.next:SetHeight(28)
 	detail.next:SetMaxLines(2)
 	detail.text = Skin.Text(detail, "GameTooltipTextSmall", "muted")
-	detail.text:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, -72)
-	detail.text:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, -72)
+	detail.bar.top, detail.next.top, detail.text.top = -30, -40, -72 -- (under the detail's edge: DrawDetail places them)
 	detail.text:SetJustifyV("TOP")
 	detail.text:SetHeight(26)
 	detail.text:SetMaxLines(2)
@@ -850,7 +882,7 @@ local function Build(frame)
 	slowSoon = U.Debounce(1.5, refresh)
 	side.events = CreateFrame("Frame", nil, side)
 	side.events:SetScript("OnEvent", function()
-		if not (page and side:IsVisible()) then return end
+		if reading or not (page and side:IsVisible()) then return end
 		if D.pages[page].slow then slowSoon() else soon() end
 	end)
 
@@ -975,9 +1007,9 @@ end
 -- Whether things move at all: not when the player asked for calm, nor when a controller or a key brought the sheet.
 local function Instant(asked)
 	if asked then return true end
-	local world = W.Settings and W.Settings("world")
+	local world = W.Settings("world")
 	if world and world.calmMotion then return true end
-	return U.UsingPad and U.UsingPad() and true or false
+	return U.UsingPad() and true or false
 end
 
 local function Place()
@@ -1024,7 +1056,6 @@ function ns.SideCome(_, instant) Come(instant) end
 -- was made in).
 retired = 0
 local function CheckLook()
-	if not Skin then return end
 	local game = Skin.GameWindows() and true or false
 	if tabs and tabs.look ~= game then
 		for _, tab in ipairs(tabs.order) do tab:Hide() end
@@ -1043,7 +1074,7 @@ local function CheckLook()
 		if clip then clip:Hide() end
 		clip, side, page, snapshot = nil, nil, nil, nil
 	end
-	if not tabs and owner and D and Skin.Icon and not InCombatLockdown() then MakeTabs() end
+	if not tabs and owner then MakeTabs() end
 end
 
 function ns.SideAttach(sheet)
@@ -1064,11 +1095,9 @@ function ns.SideAttach(sheet)
 			Skin.SecureRefresh()
 		end)
 		-- (LB and RB from the sheet alone: its first page, its last; the drawer's own keys are its own)
-		if Skin and Skin.PadWindow then
-			-- (B closes the sheet through the game's own key for it, bound by the pad: never a call of ours)
-			Skin.PadWindow(sheet, { closeBinding = "TOGGLECHARACTER0", actions = { PADLSHOULDER = "CLICK WandererOutfitsSidePreviousPage:LeftButton",
-				PADRSHOULDER = "CLICK WandererOutfitsSideNextPage:LeftButton" } })
-		end
+		-- (B closes the sheet through the game's own key for it, bound by the pad: never a call of ours)
+		Skin.PadWindow(sheet, { closeBinding = "TOGGLECHARACTER0", actions = { PADLSHOULDER = "CLICK WandererOutfitsSidePreviousPage:LeftButton",
+			PADRSHOULDER = "CLICK WandererOutfitsSideNextPage:LeftButton" } })
 	end
 	CheckLook()
 	leftSide = PickSide()
@@ -1076,7 +1105,7 @@ function ns.SideAttach(sheet)
 end
 
 local function KeyOf(name)
-	if not (D and name) then return nil end
+	if not name then return nil end
 	if D.pages[name] then return name end
 	return D.byFrame[name]
 end
@@ -1109,9 +1138,9 @@ end
 local SAID = { ["unknown page"] = false, off = false, ["sheet hidden"] = false, ["panel rule"] = false }
 local function Refuse(reason, kind)
 	ns.sideWhy = reason
-	if U and U.SheetLog then U.SheetLog("side refused: " .. reason, true) end
-	local sheet = ns.Sheet and ns.Sheet()
-	if SAID[kind or reason] ~= false and not told and sheet and sheet:IsShown() and W and W.Print then
+	U.SheetLog("side refused: " .. reason, true)
+	local sheet = ns.Sheet()
+	if SAID[kind] ~= false and not told and sheet and sheet:IsShown() then
 		told = true
 		W.Print(L.SIDE_CANNOT .. " (" .. reason .. ")")
 	end
@@ -1126,7 +1155,7 @@ local function Open(key, sheet, instant)
 	ShowPage(key)
 	side:Open(Instant(instant) or false)
 	-- (a controller: its focus goes into the list of the drawer, never left on a piece of the sheet that is gone)
-	if fresh and U.UsingPad and U.UsingPad() and Skin.PadChoose then
+	if fresh and U.UsingPad() then
 		-- (a moment after the controller's own turn to the drawer, which comes with its showing)
 		C_Timer.After(0, function()
 			C_Timer.After(0, function()
@@ -1142,16 +1171,12 @@ local function Open(key, sheet, instant)
 end
 
 function ns.SideOpen(name, instant)
-	if not (D and Skin) then return Refuse("data or kit missing: " .. (D and "Wanderer" or "SideData.lua"), "kit") end
 	local key = KeyOf(name)
 	if not key then return Refuse("unknown page: " .. tostring(name), "unknown page") end
-	for _, piece in ipairs(PIECES) do
-		if not Skin[piece] then return Refuse("kit missing: " .. piece, "kit") end
-	end
 	if broken then return Refuse(broken, "error") end
 	if not On() then return Refuse("off", "off") end
 	if PanelOff() then return Refuse("panel rule", "panel rule") end
-	local sheet = ns.Sheet and ns.Sheet()
+	local sheet = ns.Sheet()
 	if not (sheet and sheet:IsShown()) then return Refuse("sheet hidden", "sheet hidden") end
 	local ok, problem = pcall(Open, key, sheet, instant)
 	if not ok then
@@ -1166,9 +1191,8 @@ end
 
 -- The sheet's links: the page; its link again, closed.
 function ns.SideToggle(name)
-	local key = D and KeyOf(name)
-	if D and not key then return Refuse("unknown page: " .. tostring(name), "unknown page") end
-	if not D then return Refuse("data or kit missing: SideData.lua", "kit") end
+	local key = KeyOf(name)
+	if not key then return Refuse("unknown page: " .. tostring(name), "unknown page") end
 	if ns.SideIsOpen() and page == key then
 		ns.SideClose()
 		return true
@@ -1178,8 +1202,7 @@ end
 
 -- Whether the pane is wanted for the game's own keys (SideKeys.lua): Outfits on, the sheet on, the game's panel on.
 function ns.SideWanted()
-	local settings = ns.Settings and ns.Settings()
-	return On() and settings.sheet ~= false and not PanelOff() and Skin ~= nil and D ~= nil
+	return Usable() and ns.Settings().sheet ~= false
 end
 
 -- The controller's keys of the drawer (LB and RB the pages, LT and RT the groups), buttons of ours named for a binding.
@@ -1192,10 +1215,3 @@ Key("WandererOutfitsSidePreviousPage", function() StepPage(-1) end)
 Key("WandererOutfitsSideNextPage", function() StepPage(1) end)
 Key("WandererOutfitsSidePreviousGroup", function() Jump(-1) end)
 Key("WandererOutfitsSideNextGroup", function() Jump(1) end)
-
--- A fight over: the bookmarks made, placed and their attributes put again.
-function ns.SideAfterFight()
-	if not owner then return end
-	CheckLook()
-	ns.SidePlaceTabs()
-end

@@ -13,19 +13,20 @@ local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
-local function API(name) return rawget(_G, name) end
+local API = ns.API
 
 local BAR_ROOM = 16 -- the scroll bar's room at the right
 local ROW = 18 -- a line's least height
 local GAP = 12 -- between the values' columns
 local VALUE_LEAST = 44 -- a column's least width
-local WHEEL = 40 -- pixels a wheel's notch scrolls
+local LABEL_LEAST = 120 -- a line's words beside two columns: narrower, they take their own line above the values
 local FOOT = 30 -- the buttons' line under a page
 local SEARCH = 32 -- the search line above a page
 local BRANCH_MOST = 51 -- the points a branch may hold (its bar full)
 local TREE_STEP_MOST, TREE_GAP = 46, 22 -- a talent's pitch in the tree, at the most; the room between two branches
+local TREE_STEP_WIDE = 64 -- (in its own window, made larger)
 local HEAD_MAIN, HEAD_OTHER = 40, 28 -- the branches' icons over the tree: the main one, the others
-local SOURCE_HEIGHT = 10
+local SOURCE_HEIGHT, SWATCH = 10, 8 -- the gold's bar; the square of its colour before each name
 
 -- The game's statistics of gold (category 140), grouped as the page shows them.
 local WEALTH = {
@@ -35,10 +36,10 @@ local WEALTH = {
 }
 -- Where the gold comes from: looted, quests, merchants, the auction house.
 local SOURCES = {
-	{ id = 333, words = "SOURCE_LOOT", color = { 0.44, 0.66, 0.86 } },
-	{ id = 326, words = "SOURCE_QUESTS", color = { 0.64, 0.6, 0.52 } },
-	{ id = 921, words = "SOURCE_VENDORS", color = { 0.3, 0.45, 0.62 } },
-	{ id = 919, words = "SOURCE_AUCTIONS", color = { 0.88, 0.72, 0.3 } },
+	{ id = 333, words = "SOURCE_LOOT", role = "blue" },
+	{ id = 326, words = "SOURCE_QUESTS", role = "good" },
+	{ id = 921, words = "SOURCE_VENDORS", role = "muted" },
+	{ id = 919, words = "SOURCE_AUCTIONS", role = "gold" },
 }
 -- A dozen statistics face to face: quests, creatures, deaths, falls, dungeons, honorable kills, fish, flights, hearth,
 -- duels, bandages, deaths by other players.
@@ -63,17 +64,16 @@ end
 
 -- Figures ---------------------------------------------------------------------------------------------------------
 
-local function Big(number) return ns.SideData and ns.SideData.Big and ns.SideData.Big(number) or tostring(number) end
 
 -- A statistic as the game wrote it: shown (money with its coins, a count with its thousands apart, anything else as it
 -- is) and its value to compare (nil when there is none).
 local function Figure(text)
 	text = Clean(text)
 	if text == nil then return "--", nil end
-	local copper = W.StatCopper and W.StatCopper(tostring(text))
+	local copper = W.StatCopper(tostring(text))
 	if copper then return U.Coins(copper), copper end
 	local number = tonumber((tostring(text):gsub("[%s,%.]", "")))
-	if number then return Big(number), number end
+	if number then return U.Thousands(number), number end
 	return tostring(text), nil
 end
 ns.ProfileFigure = Figure -- (tests)
@@ -113,17 +113,11 @@ function ns.ProfileFacts(unit, points)
 	local rank = Clean(Safe(API("UnitPVPRank"), unit))
 	if type(rank) == "number" and rank >= 5 then honor = Clean((Safe(API("GetPVPRankInfo"), rank, unit))) end
 	if unit == "player" then points = Clean(Safe(API("GetTotalAchievementPoints"))) end
-	return { type(honor) == "string" and honor ~= "" and honor or nil, type(points) == "number" and points > 0 and Big(points) or nil }
+	return { type(honor) == "string" and honor ~= "" and honor or nil, type(points) == "number" and points > 0 and U.Thousands(points) or nil }
 end
 
 -- A page that scrolls ---------------------------------------------------------------------------------------------
 
-local function Scroll(page, offset)
-	local most = math.max(0, (page.childHeight or 0) - (page.viewHeight or 0))
-	page.offset = math.max(0, math.min(most, math.floor(offset + 0.5)))
-	page.scroll:SetVerticalScroll(page.offset)
-	page.bar:Set(page.childHeight or 0, page.viewHeight or 0, page.offset)
-end
 
 -- Its lines: begun again at each drawing, their texts taken from the page's own (none made anew once there).
 local function Begin(page)
@@ -145,7 +139,7 @@ local function Text(page, template, role)
 	local color = Skin.COLORS[role] or Skin.COLORS.text
 	text:SetTextColor(color[1], color[2], color[3])
 	text:SetJustifyH("LEFT")
-	if text.SetWordWrap then text:SetWordWrap(true) end
+	text:SetWordWrap(true)
 	text:SetText("")
 	text:Show()
 	return text
@@ -176,7 +170,7 @@ local function Row(page, words, values)
 		local text = Text(page, "GameTooltipText", value[2] or "text")
 		text:SetText(value[1] or "")
 		text:SetJustifyH("RIGHT")
-		if text.SetWordWrap then text:SetWordWrap(false) end
+		text:SetWordWrap(false)
 		texts[index] = text
 	end
 	page.items[#page.items + 1] = { kind = "row", label = label, values = texts }
@@ -193,24 +187,24 @@ local function Names(page, who)
 	you:SetText(U.Upper(L.COL_YOU))
 	for _, text in ipairs({ them, you }) do
 		text:SetJustifyH("RIGHT")
-		if text.SetWordWrap then text:SetWordWrap(false) end
+		text:SetWordWrap(false)
 	end
-	local blank = Text(page, "GameFontNormalSmall", "label")
-	page.items[#page.items + 1] = { kind = "row", label = blank, values = { them, you } }
+	-- (a long name runs over the empty place of the words, the columns stay as wide as their figures)
+	page.items[#page.items + 1] = { kind = "row", head = true, values = { them, you } }
 end
 
--- Where the gold comes from: a bar of its shares, their names under it.
+-- Where the gold comes from: a bar of its shares, their names under it, each behind a square of its colour.
 local function Sources(page, shares)
 	page.sources:Show()
 	local legend = {}
 	for index, share in ipairs(shares) do
-		local piece = page.sources.pieces[index]
-		piece:SetColorTexture(share.color[1], share.color[2], share.color[3], 0.9)
+		local piece, swatch = page.sources.pieces[index], page.sources.swatches[index]
+		piece:SetColorTexture(Skin.RGB(share.role, 0.9))
+		swatch:SetColorTexture(Skin.RGB(share.role, 0.9))
 		piece.share = share.share
 		local text = Text(page, "GameTooltipTextSmall", "soft")
 		text:SetText(("%s %d%%"):format(share.words, math.floor(share.share * 100 + 0.5)))
-		if text.SetWordWrap then text:SetWordWrap(false) end
-		text.swatch = share.color
+		text:SetWordWrap(false)
 		legend[#legend + 1] = text
 	end
 	page.items[#page.items + 1] = { kind = "sources", legend = legend }
@@ -255,7 +249,7 @@ local function TreeView(holder, parent)
 		head.edges = Skin.Edges(head.square, 1, 1, 1, 0.2)
 		head.name = Skin.Text(head, "GameTooltipText", "text")
 		head.count = Skin.Text(head, "GameTooltipText", "text")
-		if head.name.SetWordWrap then head.name:SetWordWrap(false) end
+		head.name:SetWordWrap(false)
 		tree.heads[index] = head
 	end
 	holder.tree = tree
@@ -275,7 +269,7 @@ local function TreeButton(tree, index)
 	button:SetScript("OnEnter", function(self)
 		-- (the words of the rank taken, as the game's talent window says them; none taken: its first rank)
 		local node = self.node
-		if node and (node.entry or node.spell) and Skin.ShowGameTip then
+		if node and (node.entry or node.spell) then
 			Skin.ShowGameTip(self, { trait = node.entry, rank = math.max(1, node.ranks or 0), spell = node.spell }, "ANCHOR_RIGHT")
 		end
 	end)
@@ -325,15 +319,19 @@ local function Tree(page, data)
 	page.items[#page.items + 1] = { kind = "tree", tree = tree }
 end
 
--- The tree for the page's width: the squares as large as the room allows (at most TREE_STEP_MOST); its height.
-local function PlaceTree(tree, child, y, width)
+-- The tree for the page's width: the squares as large as the room allows (at most TREE_STEP_MOST); its height. In its
+-- own window (height given): larger with it, in the middle.
+local function PlaceTree(tree, child, y, width, height)
 	local data = tree.data
 	local columns, tiers = U.TreeSpan(data.nodes)
-	local step = math.floor(math.min(TREE_STEP_MOST, (width - 2 * TREE_GAP) / math.max(1, columns[1] + columns[2] + columns[3])))
-	local cell = math.max(16, math.floor(step * 0.82))
-	local left = { 0 }
-	for branch = 2, 3 do left[branch] = left[branch - 1] + columns[branch - 1] * step + TREE_GAP end
+	local across = math.max(1, columns[1] + columns[2] + columns[3])
 	local headHigh = HEAD_MAIN + 6
+	local step = math.min(height and TREE_STEP_WIDE or TREE_STEP_MOST, (width - 2 * TREE_GAP) / across)
+	if height then step = math.min(step, (height - headHigh - 8) / math.max(1, tiers)) end
+	step = math.floor(step)
+	local cell = math.max(16, math.floor(step * 0.82))
+	local left = { height and math.max(0, math.floor((width - across * step - 2 * TREE_GAP) / 2)) or 0 }
+	for branch = 2, 3 do left[branch] = left[branch - 1] + columns[branch - 1] * step + TREE_GAP end
 	-- (the branches alone: one under the other, as wide as the page, the main one first)
 	if tree.headsOnly then
 		local y0, order = 0, { data.main }
@@ -396,34 +394,41 @@ local function PlaceTree(tree, child, y, width)
 end
 
 -- The whole tree in its own window beside the sheet (the window maker's "sheet": beside its owner, as tall as it), at
--- the size of the game's talent window: opened with the Talents page, closed with it. The page keeps the branches.
+-- the size of the game's talent window: opened with the Talents page, closed with it. The page keeps the branches. One
+-- window for your sheet and the inspection's: it belongs to the page that opened it last (big.page).
 local big
 local function BigTree()
 	if big then return big end
 	-- (at first as wide as the tree at the game's size: three branches of four columns; then as you leave it)
 	big = Skin.Window({ kind = "sheet", name = "WandererOutfitsTalentTree", title = L.TAB_TALENTS, key = "outfitsTalentTree",
-		width = 12 * TREE_STEP_MOST + 2 * TREE_GAP + 40, height = 520, minWidth = 460, minHeight = 380, maxWidth = 1100, maxHeight = 1000,
+		width = 12 * TREE_STEP_MOST + 2 * TREE_GAP + 40, height = 520, minWidth = 460, minHeight = 380,
+		maxWidth = 12 * TREE_STEP_WIDE + 2 * TREE_GAP + 40, maxHeight = 1000,
 		Build = function(self)
 			self.view = CreateFrame("Frame", nil, self)
 			self.view:SetPoint("TOPLEFT", self, "TOPLEFT", self.margin, -self.bodyTop)
 			self.view:SetSize(10, 10)
 			TreeView(self, self.view)
 		end,
-		Layout = function(self, width)
-			if self.tree and self.tree.data then PlaceTree(self.tree, self.view, 0, width - self.margin * 2) end
+		Layout = function(self, width, height)
+			if self.tree and self.tree.data then PlaceTree(self.tree, self.view, 0, width - self.margin * 2, height - self.bodyTop - self.margin) end
 		end })
 	return big
 end
+local function CloseBigTree(page)
+	page.bigKey = nil
+	if big and big.page == page then big:Hide() end
+end
 local function ShowBigTree(page, data, who)
 	local window = BigTree()
-	FillTree(window.tree, data, false)
-	if window.title then window.title:SetText(who and who.name and L.TALENTS_OF:format(who.name) or L.TAB_TALENTS) end
 	-- (opened when the page is first shown or the person changes: a tree you closed stays closed on later draws)
 	local key = who and who.guid or "player"
-	if page.bigKey ~= key then
-		page.bigKey = key
-		window:Open(page:GetParent())
-	end
+	local opens = page.bigKey ~= key
+	if opens then page.bigKey, window.page = key, page end
+	-- (it stands beside the other sheet now: not this page's to draw)
+	if window.page ~= page then return end
+	FillTree(window.tree, data, false)
+	if window.title then window.title:SetText(who and who.name and L.TALENTS_OF:format(who.name) or L.TAB_TALENTS) end
+	if opens then window:Open(page:GetParent()) end
 	window:Layout(window:GetWidth(), window:GetHeight())
 end
 ns.TalentTreeWindow = function() return big end -- (tests)
@@ -434,13 +439,14 @@ local function Layout(page)
 	local child = page.child
 	local columns, valuesWidth = {}, 0
 	for _, item in ipairs(page.items) do
-		if item.kind == "row" then
+		if item.kind == "row" and not item.head then
 			for index, text in ipairs(item.values) do
 				columns[index] = math.max(columns[index] or VALUE_LEAST, math.ceil(U.Measure(text, "GetStringWidth", 40)))
 			end
 		end
 	end
 	for _, column in ipairs(columns) do valuesWidth = valuesWidth + column + GAP end
+	local above = #columns > 1 and width - valuesWidth < LABEL_LEAST
 	local y = 0
 	local function Place(text, x, wide)
 		text:ClearAllPoints()
@@ -456,14 +462,18 @@ local function Layout(page)
 			if index > 1 then y = y + 6 end
 			y = y + Place(item.text, 0, width) + 6
 		elseif item.kind == "row" then
-			local high = Place(item.label, 0, math.max(40, width - valuesWidth))
+			local high = 0
+			if not item.head then
+				high = Place(item.label, 0, above and width or math.max(40, width - valuesWidth))
+				if above then y, high = y + high + 2, 0 end
+			end
 			local right = width
 			for column = #item.values, 1, -1 do
-				local text = item.values[column]
+				local text, wide = item.values[column], columns[column] or VALUE_LEAST
 				text:ClearAllPoints()
 				text:SetPoint("TOPRIGHT", child, "TOPLEFT", right, -y)
-				text:SetWidth(columns[column])
-				right = right - columns[column] - GAP
+				text:SetWidth(item.head and math.ceil(U.Measure(text, "GetStringWidth", 40)) + 2 or wide)
+				right = right - wide - GAP
 			end
 			y = y + math.max(ROW, high) + 4
 		elseif item.kind == "sources" then
@@ -483,15 +493,21 @@ local function Layout(page)
 			end
 			y = y + SOURCE_HEIGHT + 8
 			-- (the names under it, side by side, wrapping)
-			local x2, lineHigh = 0, 0
-			for _, text in ipairs(item.legend) do
-				local wide = math.ceil(U.Measure(text, "GetStringWidth", 60))
-				if x2 > 0 and x2 + wide > width then x2, y = 0, y + lineHigh + 4 end
-				text:ClearAllPoints()
-				text:SetPoint("TOPLEFT", child, "TOPLEFT", x2, -y)
-				text:SetWidth(math.min(width, wide + 2))
-				lineHigh = math.max(lineHigh, math.ceil(U.Measure(text, "GetStringHeight", 12)))
-				x2 = x2 + wide + 16
+			local x2, lineHigh, before = 0, 0, SWATCH + 6
+			for at, swatch in ipairs(bar.swatches) do
+				local text = item.legend[at]
+				swatch:SetShown(text ~= nil)
+				if text then
+					local wide = math.ceil(U.Measure(text, "GetStringWidth", 60))
+					if x2 > 0 and x2 + before + wide > width then x2, y = 0, y + lineHigh + 4 end
+					text:ClearAllPoints()
+					text:SetPoint("TOPLEFT", child, "TOPLEFT", x2 + before, -y)
+					text:SetWidth(math.min(width - before, wide + 2))
+					swatch:ClearAllPoints()
+					swatch:SetPoint("RIGHT", text, "LEFT", -6, 0)
+					lineHigh = math.max(lineHigh, math.ceil(U.Measure(text, "GetStringHeight", 12)))
+					x2 = x2 + before + wide + 16
+				end
 			end
 			y = y + lineHigh + 8
 		elseif item.kind == "tree" then
@@ -512,12 +528,8 @@ local function Layout(page)
 			if item.keys:GetText() ~= "" then y = y + Place(item.keys, 0, width) + 2 end
 		end
 	end
-	child:SetSize(width, math.max(1, y))
-	page.childHeight = y
-	if page.loading then
-		if page.wantLoading then page.loading:Start(page.wantLoading) else page.loading:Stop() end
-	end
-	Scroll(page, page.offset or 0)
+	if page.wantLoading then page.loading:Start(page.wantLoading) else page.loading:Stop() end
+	page.scroll:SetTotal(y, page.room)
 end
 
 -- The page's size (PlaceSheet): its view between its search and its buttons, its lines laid again.
@@ -526,30 +538,26 @@ local function Fit(page, width, height)
 	page.scroll:ClearAllPoints()
 	page.scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -(page.above or 0))
 	page.scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, page.below or 0)
-	page.viewHeight = math.max(1, height - (page.above or 0) - (page.below or 0))
+	page.room = math.max(1, height - (page.above or 0) - (page.below or 0))
 	if page.search then page.search:SetWidth(math.max(80, width - BAR_ROOM)) end
 	Layout(page)
 end
 
 local function MakeFlow(window, key)
 	local page = ns.SheetMakePage(window, key)
-	page.scroll = CreateFrame("ScrollFrame", nil, page)
-	page.scroll:EnableMouseWheel(true)
-	page.child = CreateFrame("Frame", nil, page.scroll)
-	page.child:SetSize(10, 10)
-	page.scroll:SetScrollChild(page.child)
-	page.offset = 0
-	page.bar = Skin.ScrollBar(page, function(offset) Scroll(page, offset) end)
-	page.bar:SetPoint("TOPRIGHT", page.scroll, "TOPRIGHT", 0, 0)
-	page.bar:SetPoint("BOTTOMRIGHT", page.scroll, "BOTTOMRIGHT", 0, 0)
-	page.scroll:SetScript("OnMouseWheel", function(_, delta) Scroll(page, page.offset - delta * WHEEL) end)
+	page.scroll = Skin.Scroller(page, { inside = true })
+	page.child = page.scroll.canvas
 	-- (a controller reaches it: its right stick scrolls it then)
 	page.scroll:EnableMouse(true)
 	page.scroll.padTip = true
 	page.texts, page.lines, page.items, page.used = {}, {}, {}, 0
 	page.sources = CreateFrame("Frame", nil, page.child)
-	page.sources.pieces = {}
-	for index = 1, #SOURCES do page.sources.pieces[index] = page.sources:CreateTexture(nil, "ARTWORK") end
+	page.sources.pieces, page.sources.swatches = {}, {}
+	for index = 1, #SOURCES do
+		page.sources.pieces[index] = page.sources:CreateTexture(nil, "ARTWORK")
+		page.sources.swatches[index] = page.sources:CreateTexture(nil, "ARTWORK")
+		page.sources.swatches[index]:SetSize(SWATCH, SWATCH)
+	end
 	page.sources:Hide()
 	page.loading = Skin.Loading(page)
 	page.loading:SetPoint("TOPLEFT", page, "TOPLEFT", 10, -70)
@@ -565,15 +573,6 @@ local function Foot(page, onClick)
 	return page.button
 end
 
--- A few words at the window's foot (a refusal), gone after a while.
-local function Say(window, words)
-	if not window.said then return end
-	window.saidAt = (window.saidAt or 0) + 1
-	local mine = window.saidAt
-	window.said:SetText(Skin.Colorize(words, "bad"))
-	window.said:Show()
-	C_Timer.After(6, function() if window.saidAt == mine then window.said:SetText("") end end)
-end
 
 -- The pages ---------------------------------------------------------------------------------------------------------
 
@@ -599,6 +598,11 @@ local function DrawCompared(page, who)
 		Loading(page, L.LOADING_GEAR)
 		return Layout(page)
 	end
+	-- (none of their pieces: said, never a column of zeros)
+	if not next(who.gear or {}) then
+		Note(page, who.readAt and L.STATS_NONE or L.STATE_LATER)
+		return Layout(page)
+	end
 	Note(page, L.STATS_NOTE_THEM)
 	Names(page, who)
 	local theirs, mine = Sum(who.gear), Sum(U.WornLinks("player"))
@@ -616,7 +620,7 @@ local function DrawCompared(page, who)
 	for _, key in ipairs(rest) do keys[#keys + 1] = key end
 	local function Shown(value, key)
 		if not value or value == 0 then return "0" end
-		return (key == "RESISTANCE0_NAME" and "" or "+") .. Big(value)
+		return (key == "RESISTANCE0_NAME" and "" or "+") .. U.Thousands(value)
 	end
 	for _, key in ipairs(keys) do Row(page, rawget(_G, key), { { Shown(theirs[key], key) }, { Shown(mine[key], key) } }) end
 	if not keys[1] then Note(page, L.STATS_NONE) end
@@ -655,7 +659,7 @@ local function DrawWealth(page, who)
 	for _, source in ipairs(SOURCES) do
 		local _, value = Figure(who and Theirs(who, source.id) or (not who and Mine(source.id)) or nil)
 		value = value or 0
-		shares[#shares + 1] = { words = L[source.words], color = source.color, value = value }
+		if value > 0 then shares[#shares + 1] = { words = L[source.words], role = source.role, value = value } end
 		total = total + value
 	end
 	if total > 0 then
@@ -680,11 +684,11 @@ local function DrawRecords(page, who)
 	end
 	if who then Note(page, StateWords(who), "soft") end
 	Names(page, who)
-	local filter = page.search and strtrim(page.search:GetText() or ""):lower() or ""
+	local query = U.Fold(page.search and strtrim(page.search:GetText() or "") or "")
 	local shown = 0
 	for _, id in ipairs(RECORDS) do
 		local name = StatName(id)
-		if name and (filter == "" or name:lower():find(filter, 1, true)) then
+		if name and U.Matches(name, query, true) then
 			Row(page, name, Pair(who, id))
 			shown = shown + 1
 		end
@@ -693,12 +697,18 @@ local function DrawRecords(page, who)
 	Layout(page)
 end
 
+-- Wanderer Training, there and awake (it has no switch of its own: Wanderer's).
+local function Calculator()
+	return W.Settings("training") and rawget(_G, "WandererTraining") or nil
+end
+
 local function DrawTalents(page, who)
 	Begin(page)
-	local unit = who and who.unit or "player"
-	local talents = who and who.talents or (not who and W.UnitTalents and W.UnitTalents("player")) or nil
+	local talents = who and who.talents or (not who and W.UnitTalents("player")) or nil
 	-- (the whole tree when it was read: theirs at the inspection, yours now; else the branches' bars)
-	local data = who and who.tree or (not who and W.UnitTalentTree and W.UnitTalentTree("player")) or nil
+	local data = who and who.tree or (not who and W.UnitTalentTree("player")) or nil
+	-- (nothing of this player's to draw: the tree beside, another's, goes)
+	if not data then CloseBigTree(page) end
 	if data then
 		Tree(page, data)
 		if page:IsVisible() then ShowBigTree(page, data, who) end
@@ -715,8 +725,7 @@ local function DrawTalents(page, who)
 		Note(page, L.TALENTS_NONE)
 	end
 	-- Your calculator (Wanderer Training): theirs copied into it when of your class, yours shown.
-	local training = rawget(_G, "WandererTraining")
-	local button = page.button
+	local training, button = Calculator(), page.button
 	if who then
 		local can = training and training.CanCopy and who.unit and talents and Clean(Safe(UnitGUID, who.unit)) == who.guid and training.CanCopy(who.unit)
 		button:SetLabel(L.TALENTS_COPY)
@@ -725,7 +734,6 @@ local function DrawTalents(page, who)
 		button:SetLabel(L.TALENTS_OPEN)
 		button:SetShown(training ~= nil and training.OpenTalents ~= nil)
 	end
-	page.unit = unit
 	Layout(page)
 end
 
@@ -735,15 +743,12 @@ function ns.ProfilePages(window)
 	local talents = MakeFlow(window, "talents")
 	talents.Draw = DrawTalents
 	-- (another page, or the sheet closed: the tree beside it goes)
-	talents:HookScript("OnHide", function()
-		talents.bigKey = nil
-		if big and big:IsShown() then big:Hide() end
-	end)
+	talents:HookScript("OnHide", CloseBigTree)
 	local copy = Foot(talents, function()
-		local training = rawget(_G, "WandererTraining")
-		if type(training) ~= "table" then return end
+		local training = Calculator()
+		if not training then return end
 		if window.other then
-			if not (window.other.unit and training.CopyTalents and training.CopyTalents(window.other.unit)) then Say(window, L.TALENTS_COPY_FAILED) end
+			if not (window.other.unit and training.CopyTalents and training.CopyTalents(window.other.unit)) then ns.SheetSay(window, L.TALENTS_COPY_FAILED) end
 		elseif training.OpenTalents then
 			training.OpenTalents()
 		end
@@ -757,7 +762,7 @@ function ns.ProfilePages(window)
 	records.search:SetPoint("TOPLEFT", records, "TOPLEFT", 0, 0)
 	-- (yours: every statistic of the game, the drawer's page beside the sheet)
 	if not window.inspect then
-		Foot(records, function() if ns.SideToggle then ns.SideToggle("stats") end end):SetLabel(L.RECORDS_ALL)
+		Foot(records, function() ns.SideToggle("stats") end):SetLabel(L.RECORDS_ALL)
 	end
 end
 
