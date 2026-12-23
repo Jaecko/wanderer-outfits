@@ -7,7 +7,8 @@ local L = ns.L
 --   { groups = { { key, title, folded, entries } }, figures = { { label, value, tip } }, mine = { id = { t, v } },
 --     loading, empty }
 -- an entry being { id, name, icon, share (0 to 1: its bar), value (at its right), next (what the bar brings next),
---   color, tip, detail = { lines, others, actions = { { label, tip, run } } } }.
+--   color, tip, detail = { lines, others, actions = { { label, tip, run } },
+--   places = { title, none, rows = { { title, note, value, tip, run } } } } }.
 -- The actions the game allows an addon are done here (watch a faction, make it inactive, at war, a currency on the
 -- backpack...); the others (war mode, PvP queues, currency transfers, the renown book) are a link to the game's page.
 
@@ -238,6 +239,7 @@ local function FactionBar(data)
 		else
 			bar.share, bar.value = Share(cur - low, high - low), Big(cur - low) .. " / " .. Big(high - low)
 			bar.next = L.SIDE_REP_NEXT_RANK:format(Standing(reaction + 1), Big(high - cur))
+			bar.kills = ns.ReputationKills(id, reaction, high - cur, Standing)
 		end
 		bar.raw = reaction * 100000 + (cur - low)
 	end
@@ -276,6 +278,8 @@ local function FactionEntry(item)
 	entry.flags = flags
 	entry.tip = { entry.name, bar.standing and bar.standing ~= "" and (bar.standing .. (bar.value ~= bar.standing and (" · " .. bar.value) or "")) or bar.value,
 		bar.next }
+	local best = bar.kills and bar.kills.rows[1]
+	if best then entry.tip[#entry.tip + 1] = L.REP_BEST:format(best.title, best.note, best.value) end
 	-- The detail: its words, the actions the game allows (each looking its faction up again: the indexes move).
 	local lines = {}
 	local description = Str(data.description)
@@ -311,7 +315,7 @@ local function FactionEntry(item)
 	if C_Reputation.IsMajorFaction and Clean(Safe(C_Reputation.IsMajorFaction, id)) == true then
 		actions[#actions + 1] = GameLink("ReputationFrame", L.SIDE_RENOWN_BOOK, L.SIDE_RENOWN_BOOK_TIP)
 	end
-	entry.detail = { lines = lines, actions = actions, others = true }
+	entry.detail = { lines = lines, actions = actions, others = true, places = bar.kills }
 	return entry
 end
 

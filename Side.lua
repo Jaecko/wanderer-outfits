@@ -32,6 +32,7 @@ local ACTION_ROW = 26 -- a line of its actions
 local detailHeight = DETAIL_BASE
 local fitting = false
 local BAND = 38 -- the key figures
+local PLACES, placesFrom = 3, 0 -- the places under a line chosen, seen at once; those passed
 local NAME = "WandererOutfitsSide"
 
 local side, owner, page, snapshot, picked
@@ -306,6 +307,7 @@ end
 
 local function Choose(entry)
 	picked = entry and entry.id or nil
+	placesFrom = 0
 	Mem().pick[page] = picked
 	ns.SideDraw()
 end
@@ -495,6 +497,85 @@ local function FitList()
 	fitting = false
 end
 
+-- The places of the line chosen (whose defeats raise a faction, Reputation.lua): three at a time, the others by a click on the line
+-- under them. Drawn from `bottom` up; gives the height taken.
+local function PlaceRow(detail, index)
+	local row = detail.places[index]
+	if row then return row end
+	row = CreateFrame("Button", nil, detail)
+	detail.places[index] = row
+	local hover = row:CreateTexture(nil, "HIGHLIGHT")
+	hover:SetAllPoints()
+	Skin.HoverTint(hover)
+	row.padTip = true
+	row.value = Skin.Text(row, "GameTooltipText", "text")
+	row.value:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+	row.value:SetJustifyH("RIGHT")
+	row.title = Skin.Text(row, "GameTooltipText", "text")
+	row.title:SetPoint("TOPLEFT", row, "TOPLEFT", 4, -3)
+	row.title:SetPoint("RIGHT", row.value, "LEFT", -8, 0)
+	row.title:SetWordWrap(false)
+	row.note = Skin.Text(row, "GameTooltipTextSmall", "soft")
+	row.note:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, -2)
+	row.note:SetPoint("RIGHT", row.value, "LEFT", -8, 0)
+	row.note:SetWordWrap(false)
+	row:SetScript("OnClick", function(self) if self.run then self.run() end end)
+	Tip(row, function(self) return self.lines end)
+	return row
+end
+local function Paint(text, role) text:SetTextColor(Skin.RGB(role)) end
+local function DrawPlaces(detail, entry, bottom)
+	local places = entry and entry.detail and entry.detail.places
+	local rows = places and places.rows or {}
+	for _, row in ipairs(detail.places) do row:Hide() end
+	detail.placesTitle:SetShown(places ~= nil)
+	detail.placesMore:SetShown(rows[PLACES + 1] ~= nil)
+	detail.placesNote:SetShown(places ~= nil)
+	if not places then return 0 end
+	if placesFrom >= #rows then placesFrom = 0 end
+	local height = ROW - 6
+	local shown = math.min(PLACES, #rows - placesFrom)
+	-- (what they lower, said of those shown; nobody any more at your standing: said)
+	local lowers = nil
+	for index = 1, shown do lowers = lowers or rows[placesFrom + index].lowers end
+	detail.placesNote:SetText(rows[1] == nil and places.none or lowers or "")
+	Paint(detail.placesNote, rows[1] == nil and "soft" or "bad")
+	local small = math.ceil(U.Measure(detail.next, "GetLineHeight", 12)) + 6
+	local foot = (rows[1] == nil or lowers or rows[PLACES + 1]) and small or 0
+	detail.placesNote:ClearAllPoints()
+	detail.placesNote:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 4, bottom + 2)
+	detail.placesMore:ClearAllPoints()
+	detail.placesMore:SetPoint("BOTTOMRIGHT", detail, "BOTTOMRIGHT", 0, bottom)
+	if rows[PLACES + 1] then
+		detail.placesMore:SetLabel(L.REP_MORE:format(placesFrom + 1, placesFrom + shown, #rows) .. " " .. Skin.GlyphText("chevron", "label"))
+		detail.placesNote:SetPoint("RIGHT", detail.placesMore, "LEFT", -8, 0)
+		foot = math.max(foot, detail.placesMore:GetHeight() + 4)
+	else
+		detail.placesNote:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
+	end
+	-- (three lines of room kept even on a last page of one: the list above does not jump at each click)
+	local kept = math.min(PLACES, #rows)
+	for index = 1, shown do
+		local row, one = PlaceRow(detail, index), rows[placesFrom + index]
+		row:ClearAllPoints()
+		row:SetHeight(height)
+		row:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, bottom + foot + (kept - index) * height)
+		row:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
+		row.title:SetText(one.title)
+		row.note:SetText(one.note)
+		row.value:SetText(one.value)
+		Paint(row.title, one.role)
+		Paint(row.note, one.noteRole)
+		Paint(row.value, one.role)
+		row.run, row.lines = one.run, one.tip
+		row:Show()
+	end
+	detail.placesTitle:ClearAllPoints()
+	detail.placesTitle:SetPoint("BOTTOMLEFT", detail, "BOTTOMLEFT", 0, bottom + foot + kept * height + 4)
+	detail.placesTitle:SetText(places.title)
+	return foot + kept * height + 4 + small
+end
+
 local function DrawDetail()
 	local detail = side.detail
 	local entry = Find(picked)
@@ -510,6 +591,7 @@ local function DrawDetail()
 		if button.over and not InCombatLockdown() then button.over:Hide() end
 	end
 	if not entry then
+		DrawPlaces(detail, nil, 0)
 		detailHeight = none and 0 or DETAIL_BASE
 		detail:SetHeight(math.max(1, detailHeight))
 		return FitList()
@@ -582,7 +664,8 @@ local function DrawDetail()
 	-- (a line of actions as tall as its buttons: larger words make them taller)
 	local lineHeight = ACTION_ROW
 	for index = 1, #actions do lineHeight = math.max(lineHeight, (detail.buttons[index]:GetHeight() or 0) + 6) end
-	detailHeight = DETAIL_BASE + extra + (others and 16 or 0) + rows * lineHeight
+	local bottom = (others and 16 or 0) + rows * lineHeight
+	detailHeight = DETAIL_BASE + extra + bottom + DrawPlaces(detail, entry, bottom + 4)
 	detail:SetHeight(detailHeight)
 	for index, action in ipairs(actions) do
 		local button = detail.buttons[index]
@@ -875,7 +958,15 @@ local function Build(frame)
 	detail.othersTip:EnableMouse(true)
 	detail.othersTip.padTip = true
 	Tip(detail.othersTip, function(self) return self.lines end)
-	detail.buttons = {}
+	detail.buttons, detail.places = {}, {}
+	detail.placesTitle = Skin.Text(detail, "GameTooltipText", "gold")
+	detail.placesNote = Skin.Text(detail, "GameTooltipTextSmall", "soft")
+	detail.placesNote:SetWordWrap(false)
+	detail.placesMore = Skin.SmallButton(detail, "", function()
+		placesFrom = placesFrom + PLACES
+		DrawDetail()
+	end)
+	Tip(detail.placesMore, function() return L.REP_MORE_TIP end)
 
 	-- Events: only the page shown listens (registered at each page, gathered by a moment).
 	soon = U.Debounce(0.3, refresh)

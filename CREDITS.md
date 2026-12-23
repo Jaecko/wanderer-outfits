@@ -11,6 +11,13 @@ Its merchants of gear (MerchantData.lua) are generated from:
 - pfQuest by Shagu, https://github.com/shagu/pfQuest (MIT licence, below): the side and the zone of these merchants.
 - The tables of the WoW Forever game client: which pieces exist, and the maps.
 
+The creatures that raise a reputation (ReputationData.lua, Names_*.lua) are generated from:
+
+- The CMaNGOS classic database, https://github.com/cmangos/classic-db (GNU GPL v3): what each creature gives, up to where, where it
+  stands, and its name.
+- pfQuest by Shagu, https://github.com/shagu/pfQuest (MIT licence, below): the zone of these places.
+- The tables of the WoW Forever game client: the factions and the maps.
+
 World of Warcraft and its content are trademarks and copyrights of Blizzard Entertainment.
 
 ## pfQuest licence

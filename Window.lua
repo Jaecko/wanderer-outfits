@@ -698,7 +698,7 @@ function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 40 then return W.Print(L.NEEDS_WANDERER) end -- (40: the cards of things to do, the nearest merchant)
+	if (W.API or 1) < 42 then return W.Print(L.NEEDS_WANDERER) end -- (40: the cards of things to do, the nearest merchant; 42: the grey level)
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,
