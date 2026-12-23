@@ -184,7 +184,7 @@ local function Evaluate()
 	if name ~= state.skipped then state.skipped = nil end
 	if name == state.name then return end
 	-- Shift held as the moment comes (the controller's own Shift too): it passes (until it ends).
-	if name and U and U.IsSkipping and U.IsSkipping() then
+	if name and U.IsSkipping() then
 		state.skipped = name
 		return
 	end

@@ -398,7 +398,7 @@ local function DrawList()
 	if flat[1] or waits then
 		empty:Hide()
 	else
-		empty:SetText(snapshot and (search ~= "" and L.SIDE_NO_MATCH or snapshot.empty) or "")
+		empty:SetText(snapshot and (search ~= "" and L.NOTHING_FOUND or snapshot.empty) or "")
 		empty:Show()
 	end
 end
@@ -920,7 +920,7 @@ local function Build(frame)
 	detail.pin = Skin.GlyphButton(detail, "star", 14, function()
 		local entry = Find(picked)
 		local pinned = entry and Pins()[entry.id] == true
-		return { pinned and L.SIDE_UNPIN or L.SIDE_PIN, { L.SIDE_PIN_TIP, 1, 1, 1 } }
+		return { pinned and L.SIDE_UNPIN or L.PIN, { L.SIDE_PIN_TIP, 1, 1, 1 } }
 	end, function()
 		local entry = Find(picked)
 		if entry then TogglePin(entry) end

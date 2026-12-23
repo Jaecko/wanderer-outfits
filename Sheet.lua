@@ -294,7 +294,7 @@ local function DrawPiece(row, link, icon, unit, wear)
 	row.name:SetText(U.LinkName(link) or (link and U.ItemInfo(link)) or SlotName(slot))
 	row.name:SetTextColor(U.QualityColor(quality or 1))
 	local level, enchant = link and U.ItemLevel(link), EnchantWords(slot, link, unit)
-	row.parts = { level = level and level > 0 and L.SLOT_LEVEL:format(level) or nil,
+	row.parts = { level = level and level > 0 and L.ITEM_LEVEL_LINE:format(level) or nil,
 		enchant = enchant and Skin.Colorize(enchant, "good") or nil, wear = wear and Skin.Colorize(wear, "bad") or nil }
 	FitLine(row)
 	FitBand(row)
@@ -329,7 +329,7 @@ end
 local function Take(slot)
 	-- (an item aimed: the piece is never taken, the aim belongs to the game's own button)
 	if Aiming() then return end
-	if Fighting() and not FIGHT_SLOTS[slot] then return Say(L.IN_FIGHT) end
+	if Fighting() and not FIGHT_SLOTS[slot] then return Say(L.NOT_IN_FIGHT) end
 	Safe(PickupInventoryItem, slot)
 end
 ns.SheetTake = Take -- (tests)
@@ -374,7 +374,7 @@ ns.SheetFitting = Fitting -- (tests)
 
 -- A piece of your bags put on there (the game asks itself before binding it).
 local function PutOn(slot, piece)
-	if Fighting() and not FIGHT_SLOTS[slot] then return Say(L.IN_FIGHT) end
+	if Fighting() and not FIGHT_SLOTS[slot] then return Say(L.NOT_IN_FIGHT) end
 	if ns.CursorBusy() then return end
 	Safe(C_Container and C_Container.PickupContainerItem, piece.bag, piece.place)
 	if Clean(Safe(CursorHasItem)) then Safe(EquipCursorItem, slot) end
@@ -383,7 +383,7 @@ ns.SheetPutOn = PutOn -- (tests)
 
 -- The piece of a place put away in your bags (the first with room), as the game's flyout does.
 local function ToBags(slot)
-	if Fighting() and not FIGHT_SLOTS[slot] then return Say(L.IN_FIGHT) end
+	if Fighting() and not FIGHT_SLOTS[slot] then return Say(L.NOT_IN_FIGHT) end
 	if ns.CursorBusy() then return end
 	ns.TakeOff(slot, { fight = true, say = Say })
 end
@@ -916,7 +916,7 @@ local function DrawHeading()
 	local effective = Clean(Safe(UnitEffectiveLevel, "player"))
 	local levelWords = tostring(level)
 	if effective and effective ~= level and rawget(_G, "EFFECTIVE_LEVEL_FORMAT") then levelWords = API("EFFECTIVE_LEVEL_FORMAT"):format(effective, level) end
-	local parts = { L.LEVEL_LINE:format(levelWords) }
+	local parts = { L.LEVEL_SOME:format(levelWords) }
 	local race = Clean(Safe(UnitRace, "player"))
 	if race then parts[#parts + 1] = race end
 	local className, class = Safe(UnitClass, "player")
@@ -1105,7 +1105,7 @@ local UNIT_EVENTS = { "UNIT_STATS", "UNIT_AURA", "UNIT_RESISTANCES", "UNIT_ATTAC
 
 local function Listen(on)
 	local events = window.events
-	for _, event in ipairs(EVENTS) do pcall(on and events.RegisterEvent or events.UnregisterEvent, events, event) end
+	U.Hear(events, EVENTS, on and true or false)
 	for _, event in ipairs(UNIT_EVENTS) do
 		if on then pcall(events.RegisterUnitEvent, events, event, "player", "pet") else pcall(events.UnregisterEvent, events, event) end
 	end
@@ -1484,7 +1484,7 @@ local function BuildSheet(frame)
 		row.padTip = true
 	end)
 	local outfitsPage = MakePage("outfits", { width = SIDE, rows = 12, most = 30, rowHeight = 40, titles = false, columns = {}, action = 62,
-		padRight = true, padRightWord = L.PAD_CARD,
+		padRight = true, padRightWord = L.ITS_CARD,
 		onClick = function(entry, mouse)
 			if mouse == "RightButton" then
 				for _, row in ipairs(pages.outfits.list.rows) do

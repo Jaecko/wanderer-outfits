@@ -21,9 +21,9 @@ local GREAT = 15 -- (a gain counted at most so much for an outing: an empty plac
 
 -- The kinds, in their chips' order: the source's key, its words, whose it is (said when it is not there).
 Next.KINDS = {
-	{ key = "quest", words = L.NEXT_KIND_QUEST, addon = "Wanderer Quests" }, { key = "boss", words = L.NEXT_KIND_BOSS, addon = "Wanderer Adventures" },
+	{ key = "quest", words = L.QUESTS, addon = "Wanderer Quests" }, { key = "boss", words = L.NEXT_KIND_BOSS, addon = "Wanderer Adventures" },
 	{ key = "auction", words = L.NEXT_KIND_AUCTION, addon = "Wanderer Auction" }, { key = "craft", words = L.NEXT_KIND_CRAFT, addon = "Wanderer Professions" },
-	{ key = "merchant", words = L.NEXT_KIND_MERCHANT }, { key = "raid", words = L.NEXT_KIND_RAID, addon = "Wanderer Adventures" },
+	{ key = "merchant", words = L.NEXT_KIND_MERCHANT }, { key = "raid", words = L.RAIDS, addon = "Wanderer Adventures" },
 }
 
 -- The places, head to ranged: { key, its slots } (the two rings, the two trinkets: one place).
@@ -38,11 +38,11 @@ local PLACE_OF = { INVTYPE_HEAD = "head", INVTYPE_NECK = "neck", INVTYPE_SHOULDE
 
 -- What a piece's outing is (outing.group: "zone", "dungeon", "raid"), by its source when it does not say; those without one: a place of their own (the way there is the same).
 local GROUP_OF = { quest = "zone", merchant = "zone", boss = "dungeon", raid = "raid" }
-local SITE_OF = { auction = L.NEXT_KIND_AUCTION, craft = L.NEXT_KIND_CRAFT, bags = L.NEXT_IN_BAGS, merchant = L.NEXT_KIND_MERCHANT, quest = L.NEXT_KIND_QUEST, boss = L.NEXT_KIND_BOSS,
-	raid = L.NEXT_KIND_RAID }
+local SITE_OF = { auction = L.NEXT_KIND_AUCTION, craft = L.NEXT_KIND_CRAFT, bags = L.NEXT_IN_BAGS, merchant = L.NEXT_KIND_MERCHANT, quest = L.QUESTS, boss = L.NEXT_KIND_BOSS,
+	raid = L.RAIDS }
 local RANK = { zone = 1, dungeon = 2, raid = 3 } -- (a place that is several: what it is most)
 -- The groups of places, in their order.
-Next.GROUPS = { { "zone", L.NEXT_GROUP_ZONES }, { "dungeon", L.NEXT_GROUP_DUNGEONS }, { "raid", L.NEXT_KIND_RAID }, { "other", L.NEXT_GROUP_OTHER } }
+Next.GROUPS = { { "zone", L.NEXT_GROUP_ZONES }, { "dungeon", L.DUNGEONS }, { "raid", L.RAIDS }, { "other", L.NEXT_GROUP_OTHER } }
 
 -- This character's choices: later (what comes in a few levels), off (the kinds left aside; the raids at first), place (the one shown),
 -- sites (the pieces by where they are, not by where they are worn), site (the one shown then).
@@ -67,9 +67,10 @@ local function SlotFor(place)
 	return best
 end
 
-local function PlaceByKey(key)
+function Next.PlaceByKey(key)
 	for _, place in ipairs(Next.PLACES) do if place[1] == key then return place end end
 end
+local PlaceByKey = Next.PlaceByKey
 
 local function InBags()
 	local list = {}

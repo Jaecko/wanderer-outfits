@@ -59,7 +59,7 @@ do
 end
 
 function ns.ProfileTabs()
-	return { { "stats", L.TAB_STATS }, { "talents", L.TAB_TALENTS }, { "wealth", L.TAB_WEALTH }, { "records", L.SIDE_TAB_STATS } }
+	return { { "stats", L.TAB_STATS }, { "talents", L.TALENTS }, { "wealth", L.TAB_WEALTH }, { "records", L.SIDE_TAB_STATS } }
 end
 
 -- Figures ---------------------------------------------------------------------------------------------------------
@@ -184,7 +184,7 @@ local function Names(page, who)
 	them:SetText(U.Upper(who.name or "?"))
 	if r then them:SetTextColor(r, g, b) end
 	local you = Text(page, "GameFontNormalSmall", "label")
-	you:SetText(U.Upper(L.COL_YOU))
+	you:SetText(U.Upper(L.YOU))
 	for _, text in ipairs({ them, you }) do
 		text:SetJustifyH("RIGHT")
 		text:SetWordWrap(false)
@@ -400,7 +400,7 @@ local big
 local function BigTree()
 	if big then return big end
 	-- (at first as wide as the tree at the game's size: three branches of four columns; then as you leave it)
-	big = Skin.Window({ kind = "sheet", name = "WandererOutfitsTalentTree", title = L.TAB_TALENTS, key = "outfitsTalentTree",
+	big = Skin.Window({ kind = "sheet", name = "WandererOutfitsTalentTree", title = L.TALENTS, key = "outfitsTalentTree",
 		width = 12 * TREE_STEP_MOST + 2 * TREE_GAP + 40, height = 520, minWidth = 460, minHeight = 380,
 		maxWidth = 12 * TREE_STEP_WIDE + 2 * TREE_GAP + 40, maxHeight = 1000,
 		Build = function(self)
@@ -427,7 +427,7 @@ local function ShowBigTree(page, data, who)
 	-- (it stands beside the other sheet now: not this page's to draw)
 	if window.page ~= page then return end
 	FillTree(window.tree, data, false)
-	if window.title then window.title:SetText(who and who.name and L.TALENTS_OF:format(who.name) or L.TAB_TALENTS) end
+	if window.title then window.title:SetText(who and who.name and L.TALENTS_OF:format(who.name) or L.TALENTS) end
 	if opens then window:Open(page:GetParent()) end
 	window:Layout(window:GetWidth(), window:GetHeight())
 end

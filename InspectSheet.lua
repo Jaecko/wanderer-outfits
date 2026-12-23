@@ -21,7 +21,6 @@ local WIDTH, HEIGHT = 1120, 700 -- (at first; then as you leave it)
 local MIN_WIDTH, MAX_WIDTH, MIN_HEIGHT, MAX_HEIGHT = 940, 1700, 640, 1000
 local BAND = 30 -- the inspection's line, between the heading and the pieces
 local TICK = 1 -- seconds between two words of freshness
-local GEAR_SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 } -- (as Wanderer's own reading, its Inspect.lua)
 
 local window, swap, ticker, drawSoon
 local who -- the player read: { unit, guid, name, class, gear, talents, stats, state, points, readAt... }; nil once closed
@@ -63,24 +62,6 @@ local function Basics(entry, unit)
 	entry.facts = ns.ProfileFacts(unit, entry.points)
 end
 
--- Their item level: the game's when it tells it, else the average of their pieces (a two-handed weapon counting
--- twice); nil while the game does not know one of them yet.
-local function ItemLevel(entry)
-	local api = C_PaperDollInfo and Here() and Clean(Safe(C_PaperDollInfo.GetInspectItemLevel, entry.unit))
-	if type(api) == "number" and api > 0 then return math.floor(api + 0.5) end
-	local sum, worn = 0, 0
-	for _, slot in ipairs(GEAR_SLOTS) do
-		local link = entry.gear and entry.gear[slot]
-		if link then
-			local level = U.ItemLevel(link)
-			if not level then return nil end
-			sum, worn = sum + level, worn + 1
-			if slot == 16 and U.ItemEquipKind(link) == "INVTYPE_2HWEAPON" and not (entry.gear[17]) then sum = sum + level end
-		end
-	end
-	if worn > 0 then return math.floor(sum / 16 + 0.5) end
-end
-
 -- Their specialization's name: the game's, else the branch holding the most points.
 local function Spec(entry)
 	local id = Here() and Clean(Safe(API("GetInspectSpecialization"), entry.unit))
@@ -110,7 +91,8 @@ local function Read(complete)
 		who.tree = W.UnitTalentTree(who.unit) or who.tree
 		who.readAt = GetTime()
 	end
-	who.itemLevel = ItemLevel(who)
+	-- (before the answer, a part of their gear only: its average would be too low)
+	if complete or who.readAt then who.itemLevel = (W.UnitItemLevel(who.unit, who.gear)) end
 	who.spec = Spec(who)
 end
 
@@ -254,7 +236,7 @@ local function DrawHeading()
 	window.title:SetText(U.ClassName(who.name, who.class))
 	window.kicker:SetText(U.Upper(who.guild or "Wanderer"))
 	local parts = {}
-	if who.level then parts[#parts + 1] = L.LEVEL_LINE:format(who.level > 0 and tostring(who.level) or "??") end
+	if who.level then parts[#parts + 1] = L.LEVEL_SOME:format(who.level > 0 and tostring(who.level) or "??") end
 	if who.race then parts[#parts + 1] = who.race end
 	if who.className then
 		local class = who.className
@@ -280,7 +262,6 @@ local function Draw()
 	DrawModel()
 	ns.ProfileDraw(window)
 end
-ns.DrawInspect = Draw -- (tests)
 
 -- The page chosen (kept for this character, apart from your own sheet's).
 local function ShowPage(key)

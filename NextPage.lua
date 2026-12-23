@@ -40,7 +40,7 @@ local function ChosenPlace()
 	return Next.PLACES[1]
 end
 
-local function PlaceByKey(key) for _, place in ipairs(Next.PLACES) do if place[1] == key then return place end end end
+local PlaceByKey = Next.PlaceByKey
 
 -- The place of the world shown (nil: none has anything): the one chosen, else the one that brings the most.
 local function ChosenSite()
@@ -169,7 +169,7 @@ local function DrawCards()
 	local waiting = compared and not offers[1] and (Next.Busy() or not Next.Known())
 	if waiting then loading:Start(L.NEXT_LOADING) else loading:Stop() end
 	local none
-	if not compared then none = L.NEXT_COMPARE_OFF
+	if not compared then none = L.COMPARE_OFF
 	elseif not offers[1] and not waiting then
 		local coming = not Next.Prefs().later and (place and view.coming[place[1]] or not place and Soonest())
 		none = coming and L.NEXT_COMING:format(coming) or Next.Prefs().later and L.NEXT_NOTHING_LATER or L.NEXT_NOTHING

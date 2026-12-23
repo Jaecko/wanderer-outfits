@@ -6,7 +6,7 @@ local L = ns.L
 
 local W = Wanderer
 local U = W and W.Util
-local Clean, Safe = U and U.Clean, U and U.Safe
+local Clean = U and U.Clean
 
 -- What it costs, what you lack for it: the words, and true when it cannot be yours now.
 local function Price(row, money)
@@ -20,14 +20,14 @@ local function Price(row, money)
 		end
 		return table.concat(words, ", "), short
 	end
-	if row[1] > money then return L.NEXT_SHORT:format(U.Coins(row[1]), U.Coins(row[1] - money)), true end
+	if row[1] > money then return L.MONEY_SHORT:format(U.Coins(row[1]), U.Coins(row[1] - money)), true end
 	return U.Coins(row[1]), false
 end
 
 local function Offers()
 	if not ns.On() then return nil end
 	local list = {}
-	local money = Clean(Safe(GetMoney)) or 0
+	local money = U.Money()
 	local here = U.Stand()
 	for id, row in pairs(ns.SOLD) do
 		local seller = W.GearFits(id) and U.Nearest(row, 2, ns.MERCHANTS, here)
@@ -37,7 +37,7 @@ local function Offers()
 				local name, standing = U.Faction(row.rep[1])
 				if (standing or 0) < row.rep[2] then
 					local asked = Clean(rawget(_G, "FACTION_STANDING_LABEL" .. row.rep[2])) or "?"
-					note, later = L.NEXT_STANDING:format(asked, name or "?") .. " · " .. note, true
+					note, later = L.STANDING_WITH:format(asked, name or "?") .. " · " .. note, true
 				end
 			end
 			if row.few then note = note .. ", " .. L.NEXT_FEW end

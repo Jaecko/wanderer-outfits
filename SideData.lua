@@ -85,7 +85,7 @@ end
 -- left to the button itself is the word that a fight does not allow it.
 local function GameLink(page, label, tip)
 	return { label = label, tip = tip, game = page, run = function()
-		if InCombatLockdown() then W.Print(L.IN_FIGHT) end
+		if InCombatLockdown() then W.Print(L.NOT_IN_FIGHT) end
 	end }
 end
 

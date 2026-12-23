@@ -376,7 +376,7 @@ function ns.FillCard()
 			ns.FillCard()
 		end },
 		{ sign = { glyph = "reload" }, label = L.CARD_AGAIN, tip = L.ACT_UPDATE, run = function() ns.AskSave(entry.name) end },
-		{ sign = { glyph = "pencil" }, label = L.CARD_RENAME_TILE, tip = U.UsingPad() and L.CARD_RENAME_TIP_PAD or L.CARD_RENAME_TIP, on = card.mode == "rename", stay = true, run = function()
+		{ sign = { glyph = "pencil" }, label = L.COL_NAME, tip = U.UsingPad() and L.CARD_RENAME_TIP_PAD or L.CARD_RENAME_TIP, on = card.mode == "rename", stay = true, run = function()
 			card.mode = card.mode ~= "rename" and "rename" or nil
 			ns.FillCard()
 			if card.mode == "rename" then
@@ -409,7 +409,7 @@ function ns.FillCard()
 	local whenWords = ns.WhenWords(entry.name)
 	if whenWords then now = now .. U.SEPARATOR .. whenWords end
 	card:Fill({ title = entry.name, titleColor = "gold", icon = entry.icon, now = now, body = body, bodyHeight = height,
-		tiles = tiles, rows = rows, keys = L.CARD_KEYS, minWidth = CARD_WIDTH })
+		tiles = tiles, rows = rows, keys = L.CHOICE_KEYS, minWidth = CARD_WIDTH })
 	card.now:SetTextColor(Skin.RGB(role))
 end
 
@@ -546,7 +546,7 @@ local function Build(frame)
 	local title, margin = frame.title, frame.margin
 	list = Skin.Table(window, {
 		width = WIDTH - margin * 2, rows = ROWS, most = 14, rowHeight = Skin.ROW.rich, action = 70, nameTitle = L.COL_OUTFIT, columns = {},
-		padRight = true, padRightWord = L.PAD_CARD, -- (its right click: the outfit's card)
+		padRight = true, padRightWord = L.ITS_CARD, -- (its right click: the outfit's card)
 		onClick = function(entry, mouse)
 			if mouse == "RightButton" then
 				for _, row in ipairs(list.rows) do
@@ -698,7 +698,7 @@ function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 42 then return W.Print(L.NEEDS_WANDERER) end -- (40: the cards of things to do, the nearest merchant; 42: the grey level)
+	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,
