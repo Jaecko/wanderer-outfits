@@ -1078,6 +1078,7 @@ end
 -- (the link is shown only over the game's sheet open on your equipment: nothing of the game's to call, never from our code)
 function ns.SheetUseWanderer()
 	DB().sheetGame = nil
+	closedInFight = false -- (asked for now: an earlier cross no longer keeps it away)
 	Sync()
 	ns.SideKeysApply()
 end
