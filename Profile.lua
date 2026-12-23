@@ -697,9 +697,10 @@ local function DrawRecords(page, who)
 	Layout(page)
 end
 
--- Wanderer Training, there and awake (it has no switch of its own: Wanderer's).
+-- Wanderer Training, there and awake (its own switch; one from before it had none).
 local function Calculator()
-	return W.Settings("training") and rawget(_G, "WandererTraining") or nil
+	local settings = W.Settings("training")
+	return settings and settings.enabled ~= false and rawget(_G, "WandererTraining") or nil
 end
 
 local function DrawTalents(page, who)
