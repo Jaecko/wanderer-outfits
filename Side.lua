@@ -24,7 +24,7 @@ local D = ns.SideData
 local WIDTH, MIN_WIDTH, MAX_WIDTH = 440, 340, 640 -- the drawer, stuck to the sheet's edge: its width is yours (this character's)
 local TAB_W, TAB_H = 44, 42 -- a bookmark on its outer edge
 local SLIDE = 0.17 -- seconds to come out or go in
-local ROW = 44 -- a line of the list (taller with larger words: Build)
+local ROW = Skin and Skin.ROW.rich -- a line of the list (larger words: read again in Build)
 local VALUE = 112 -- its value, at the right
 local EDGE = 8 -- (the air kept at a line's right end)
 local DETAIL_BASE = 109 -- the detail under the list, with no action line and no other character (see DrawDetail)
@@ -317,7 +317,7 @@ end
 local function PlaceValue(row)
 	local value = row.cells.value
 	value:ClearAllPoints()
-	if row.lone then value:SetPoint("RIGHT", row, "RIGHT", -EDGE, 0) else value:SetPoint("TOPRIGHT", row, "TOPRIGHT", -EDGE, -5) end
+	if row.lone then value:SetPoint("RIGHT", row, "RIGHT", -EDGE, 0) else value:SetPoint("TOPRIGHT", row, "TOPRIGHT", -EDGE, -10) end
 end
 
 -- A line of the list drawn beyond what the kit's table does: its words under its name, its bar, a star when it is
@@ -354,8 +354,8 @@ local function Dress(row, entry)
 		row.name:SetPoint("LEFT", row, "LEFT", ROW + 6, 0)
 		row.name:SetPoint("RIGHT", row, "RIGHT", right, 0)
 	else
-		row.name:SetPoint("TOPLEFT", row, "TOPLEFT", ROW + 6, -5)
-		row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", right, -5)
+		row.name:SetPoint("TOPLEFT", row, "TOPLEFT", ROW + 6, -10)
+		row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", right, -10)
 	end
 	local color = entry.color or (entry.grey and Skin.COLORS.muted)
 	if color then row.name:SetTextColor(color[1], color[2], color[3]) end
@@ -798,7 +798,7 @@ end
 local function Build(frame)
 	side = frame
 	side.padTakes = true
-	ROW = math.floor(44 * (1 + (math.max(1, Skin.TextScale()) - 1) * 0.8) + 0.5) -- (as the kit's own lines grow)
+	ROW = Skin.ROW.rich
 	local margin = frame.margin
 	side.game = Skin.GameWindows() and true or false
 	local title = Skin.Text(side, "GameFontNormalLarge", "gold")
@@ -913,9 +913,7 @@ local function Build(frame)
 	line:SetPoint("TOPLEFT", detail, "TOPLEFT", 0, 0)
 	line:SetPoint("TOPRIGHT", detail, "TOPRIGHT", 0, 0)
 	detail.rule = line
-	detail.empty = Skin.Text(detail, "GameTooltipText", "muted")
-	detail.empty:SetPoint("TOP", detail, "TOP", 0, -50)
-	detail.empty:SetText(L.SIDE_PICK)
+	detail.empty = Skin.Empty(detail, L.SIDE_PICK)
 	-- (the star at the end of the title's line pins the line; its value just before it)
 	detail.pin = Skin.GlyphButton(detail, "star", 14, function()
 		local entry = Find(picked)

@@ -197,7 +197,7 @@ end
 
 local function Place()
 	if not (window and window.laidW) then return end
-	local width, height, margin = window.laidW, window.laidH, Skin.Margin() + 6
+	local width, height, margin = window.laidW, window.laidH, Skin.Margin() + 8
 	local room, y = width - 2 * margin, Skin.GameWindows() and 34 or math.max(60, window.bodyTop or 0)
 	-- The heading: its words on the left, what you play and when on the right (under them when they do not fit side by side).
 	head.title:SetWidth(room)
@@ -321,7 +321,7 @@ local function Build(self)
 	panel.title:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -12)
 	panel.title:SetJustifyH("LEFT")
 	panel.title:SetWordWrap(true)
-	panel.open = Skin.SmallButton(panel, L.NEXT_SEE_PLACE, function(button) button.site.open() end, L.NEXT_SEE_PLACE_DESC, 24)
+	panel.open = Skin.SmallButton(panel, L.NEXT_SEE_PLACE, function(button) button.site.open() end, L.NEXT_SEE_PLACE_DESC)
 	panel.open:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -PAD, -9)
 	panel.worn = Skin.Text(panel, "GameTooltipTextSmall", "muted")
 	panel.worn:SetPoint("TOPLEFT", panel.title, "BOTTOMLEFT", 0, -5)
@@ -335,7 +335,7 @@ local function Build(self)
 	panel.none:SetWordWrap(true)
 	loading = Skin.Loading(area)
 	loading:SetPoint("TOP", area, "TOP", 0, -36)
-	foot = Skin.Caps(self, L.NEXT_OUTINGS)
+	foot = Skin.Caps(self, L.NEXT_OUTINGS, "kicker")
 	for index = 1, OUTINGS do
 		local box = Skin.StatBox(self, function(one) if one.outing and one.outing.open then one.outing.open() end end)
 		-- (its value is words here, not a figure: on two lines when the box is narrow)

@@ -20,7 +20,7 @@ end
 local function Names(row)
 	local names, seen = {}, {}
 	for _, id in ipairs(row[WHO]) do
-		local name = ns.CREATURE_NAMES[id]
+		local name = W.CreatureName(id)
 		if name and not seen[name] then
 			seen[name] = true
 			names[#names + 1] = name

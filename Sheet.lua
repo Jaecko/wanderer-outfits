@@ -34,7 +34,7 @@ local SQUARE, SLOT_ROW, SLOT_GAP = 42, 50, 4
 local TOP = 112 -- (under the heading and the tabs)
 local GAME_TOP, GAME_RULE = 54, 7 -- (the game look: the heading in the game's bar, a line of its actions, the rule, the tabs)
 local STAGE_GAP = 12 -- (between a column of pieces and your character)
-local MORE_TABS = 32 -- (the side under a second row of tabs)
+local MORE_TABS = 32 -- (the side under the choice over the tabs)
 local FACTS_BUTTONS = 110 -- (the game look: the heading's cross, cog and help, beside the game's window button)
 local ZOOM_LEAST, ZOOM_MOST, ZOOM_STEP = 0.8, 1.2, 0.08 -- (a little closer or further, never a close-up)
 local FACING = 0.35 -- (a little turned at first: three quarters read better than a full face)
@@ -1234,24 +1234,9 @@ local function PlaceSheet(self, width, height)
 	self.said:ClearAllPoints()
 	self.said:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -(margin + side + 24), margin + 4)
 	if self.factValues then ns.SheetPlaceFacts(self, width) end
-	local tabs, more = self.tabs, self.moreTabs
+	local tabs = self.tabs
 	tabs.fit = side
 	tabs:Layout()
-	if more then
-		-- (the second row's words as far apart as the first's)
-		local function Words(bar)
-			local sum = 0
-			for _, tab in ipairs(bar.order) do sum = sum + tab:GetWidth() end
-			return sum
-		end
-		more.fit = side
-		more:Layout()
-		local gap = math.floor((tabs:GetWidth() - Words(tabs)) / math.max(1, #tabs.order - 1) + 0.5)
-		if not gameTabs then
-			more.fit = math.min(side, Words(more) + gap * (#more.order - 1) + 0.5)
-			more:Layout()
-		end
-	end
 	-- (each page: its list as tall as the room leaves it, past what stands under it; or its own fitting)
 	local room = height - (margin + top + (self.sideDown or 0)) - margin
 	for _, page in pairs(self.sidePages or pages) do
@@ -1323,7 +1308,7 @@ end
 -- The pieces the sheet and the inspection (InspectSheet.lua) share, on a window Skin.Window has made with its heading:
 -- the heading's line, the item level and its facts, the button of the game's window, the stage (two columns of pieces,
 -- the character, the weapons), the side for the pages under their rule, the words said at the foot. window.sideDown: the
--- side that much lower (a second row of tabs). spec: { readOnly (another player's pieces), onGame, gameDesc,
+-- side that much lower (a choice over the tabs). spec: { readOnly (another player's pieces), onGame, gameDesc,
 -- levelTip(owner), modelTip, modelTipPad }.
 function ns.SheetBuildStage(owner, spec)
 	owner.slotRows = owner.slotRows or {}
@@ -1357,7 +1342,7 @@ function ns.SheetBuildStage(owner, spec)
 	owner.itemLevel = level
 	-- The game's own sheet a click away (for this character from now on); the help is the heading's.
 	local help = owner.help
-	owner.game = Skin.SmallButton(owner, Skin.GlyphText("move", "label") .. " " .. L.GAME_WINDOW, spec.onGame, spec.gameDesc, 20)
+	owner.game = Skin.SmallButton(owner, Skin.GlyphText("move", "label") .. " " .. L.GAME_WINDOW, spec.onGame, spec.gameDesc)
 	owner.game:SetPoint("RIGHT", help or owner.cog or owner.closeButton, "LEFT", -8, 0)
 	-- (the game look: the item level on the heading's line too, left of that button, its words before the number)
 	if game then
@@ -1453,7 +1438,7 @@ local function BuildSheet(frame)
 	-- (opened silently by the character key, yet by the player: the controller comes to it, Wanderer's Pad.lua)
 	window.padTakes = true
 	window.sidePages, window.slotRows = pages, slots
-	-- (two rows of tabs: the pages the inspection shares nearest them, your outfits and titles above)
+	-- (the pages the inspection shares as tabs, your outfits and titles as a choice over them)
 	window.sideDown = MORE_TABS
 	ns.SheetBuildStage(window, { onGame = function() ns.SheetUseGame() end, gameDesc = L.SHEET_GAME_DESC, levelTip = function(self)
 		local infos = rawget(_G, "PAPERDOLL_STATINFO")
@@ -1464,14 +1449,14 @@ local function BuildSheet(frame)
 	end })
 	window.tabs = Skin.Tabs(window, ns.ProfileTabs(), ShowPage)
 	window.tabs:SetPoint("BOTTOMLEFT", window.tabRule, "TOPLEFT", 0, 0)
-	window.moreTabs = Skin.Tabs(window, { { "outfits", L.TITLE }, { "titles", L.TAB_TITLES } }, ShowPage)
-	window.moreTabs:SetPoint("BOTTOMLEFT", window.tabs, "TOPLEFT", 0, 2)
+	window.moreTabs = Skin.Choices(window, { { "outfits", L.TITLE }, { "titles", L.TAB_TITLES } }, ShowPage, 26)
+	window.moreTabs:SetPoint("BOTTOMLEFT", window.tabs, "TOPLEFT", 0, 4)
 	-- (their lists: as many lines as the height holds, set by PlaceSheet)
-	local statsPage = MakePage("stats", { width = SIDE, rows = 30, most = 60, rowHeight = 22, titles = false, icon = false,
+	local statsPage = MakePage("stats", { width = SIDE, rows = 30, most = 60, rowHeight = Skin.ROW.compact, titles = false, icon = false,
 		columns = { { key = "value", width = 96, justify = "RIGHT" } }, onClick = function() end, onDraw = DrawStats })
 	-- (under the characteristics: the way to your next piece, NextPage.lua)
 	statsPage.under = 46
-	local nextPiece = Skin.SmallButton(statsPage, L.NEXT_TITLE .. " " .. Skin.GlyphText("chevron", "label"), function() ns.OpenNext() end, L.NEXT_OPEN_DESC, 24)
+	local nextPiece = Skin.SmallButton(statsPage, L.NEXT_TITLE .. " " .. Skin.GlyphText("chevron", "label"), function() ns.OpenNext() end, L.NEXT_OPEN_DESC)
 	nextPiece:SetPoint("BOTTOMRIGHT", statsPage, "BOTTOMRIGHT", 0, 0)
 	statsPage.note = Skin.Text(statsPage, "GameTooltipTextSmall", "muted")
 	statsPage.note:SetPoint("TOPLEFT", statsPage.list, "BOTTOMLEFT", 6, -4)
@@ -1483,7 +1468,7 @@ local function BuildSheet(frame)
 		row:RegisterForClicks()
 		row.padTip = true
 	end)
-	local outfitsPage = MakePage("outfits", { width = SIDE, rows = 12, most = 30, rowHeight = 40, titles = false, columns = {}, action = 62,
+	local outfitsPage = MakePage("outfits", { width = SIDE, rows = 12, most = 30, rowHeight = Skin.ROW.rich, titles = false, columns = {}, action = 62,
 		padRight = true, padRightWord = L.ITS_CARD,
 		onClick = function(entry, mouse)
 			if mouse == "RightButton" then
@@ -1507,7 +1492,7 @@ local function BuildSheet(frame)
 		save:ClearAllPoints()
 		save:SetPoint("BOTTOMLEFT", outfitsPage, "BOTTOMLEFT", 0, 28)
 	end
-	MakePage("titles", { width = SIDE, rows = 20, most = 40, rowHeight = 26, titles = false, icon = false, columns = {},
+	MakePage("titles", { width = SIDE, rows = 20, most = 40, rowHeight = Skin.ROW.compact, titles = false, icon = false, columns = {},
 		onClick = function(entry)
 			Safe(API("SetCurrentTitle"), entry.id)
 			C_Timer.After(0.2, DrawTitles)
@@ -1521,7 +1506,7 @@ end
 function ns.CreateSheet()
 	if window then return window end
 	local game = Skin.GameWindows()
-	-- (the second row of tabs: as much taller, the pages keeping their room)
+	-- (the choice over the tabs: as much taller, the pages keeping their room)
 	local first = HEIGHT + MORE_TABS - (TOP - (game and GAME_TOP or TOP)) + ns.SheetMore()
 	-- (never taller than the screen: its foot always in reach)
 	local most = math.max(first, math.min(MAX_HEIGHT, (UIParent:GetHeight() or MAX_HEIGHT) - 48))

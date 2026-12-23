@@ -571,13 +571,13 @@ local function Build(frame)
 	-- (the foot: its buttons side by side, on a second line when the window is narrow)
 	foot = CreateFrame("Frame", nil, window)
 	foot:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", margin, margin)
-	foot:SetSize(1, 28)
+	foot:SetSize(1, Skin.BUTTON.main)
 	local save = Skin.Button(foot, L.SAVE, function() ns.AskSaveName() end, "main")
 	Skin.Tooltip(save, L.SAVE_DESC)
 	-- (a secondary action: a quiet button; the help in the heading, the foot left to the two buttons)
 	-- (an outfit for a moment: the way most outfits are worth making)
-	local moment = Skin.SmallButton(foot, L.FOR_MOMENT, function(self) ns.MomentMenu(self) end, L.FOR_MOMENT_DESC)
-	pole = Skin.SmallButton(foot, L.POLE_IN_HAND, function() ns.TogglePole() end, L.POLE_DESC)
+	local moment = Skin.SmallButton(foot, L.FOR_MOMENT, function(self) ns.MomentMenu(self) end, L.FOR_MOMENT_DESC, Skin.BUTTON.main)
+	pole = Skin.SmallButton(foot, L.POLE_IN_HAND, function() ns.TogglePole() end, L.POLE_DESC, Skin.BUTTON.main)
 	foot.pieces = { save, moment, pole }
 	-- (it opens as wide as its three buttons side by side need; the kit widens it with the words' size by itself)
 	local widest = 0
@@ -591,7 +591,7 @@ local function Build(frame)
 	spec.width = math.max(spec.width, math.min(spec.maxWidth, math.ceil(need / (1 + math.max(0, Skin.TextScale() - 1) / 2))))
 	-- (the last change undone, at the far right: shown only when there is one)
 	window.undo = Skin.GlyphButton(window, "undo", 18, L.UNDO_DESC, function() ns.Undo() end)
-	window.undo:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -margin, margin + 4)
+	window.undo:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -margin, margin + 6)
 	window:SetScript("OnKeyDown", OnKey)
 	window:SetScript("OnEvent", function(_, event) Keys(event == "PLAYER_REGEN_ENABLED") end)
 	window:HookScript("OnShow", function(self)
@@ -698,7 +698,7 @@ function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
+	if (W.API or 1) < 44 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,

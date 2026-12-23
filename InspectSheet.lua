@@ -38,7 +38,7 @@ end
 
 -- What the inspection did, kept in the saved data (WandererDB.outfitsInspectTrace): read outside the game when a sheet
 -- stays empty.
-local Log = U and U.TraceTo and U.TraceTo("outfitsInspectTrace")
+local Log = U.TraceTo("outfitsInspectTrace")
 
 local function InReach()
 	if not Here() then return false end

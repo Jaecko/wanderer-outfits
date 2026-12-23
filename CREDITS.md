@@ -2,19 +2,18 @@
 
 Wanderer Outfits is free software under the GNU General Public License, version 3 or later (see LICENSE).
 
-Its merchants of gear (MerchantData.lua) are generated from:
+The merchants of gear come from Wanderer, which holds them for every addon of the family: see its CREDITS.md (Data from
+Efficient Games, https://efficient.games, licensed under CC BY 4.0). Those nobody recorded there yet (MerchantData.lua) are
+generated from:
 
-- EG Link by Efficient Games, https://github.com/JIVESCORP/eg-link-output-wowf: what the merchants of WoW Forever sell, for how much.
-  Data from Efficient Games (https://efficient.games), licensed under CC BY 4.0
-  (https://creativecommons.org/licenses/by/4.0/). Changed: the records of every client build added up, and only the gear kept.
-- The CMaNGOS classic database, https://github.com/cmangos/classic-db (GNU GPL v3): the merchants nobody recorded there yet.
+- The CMaNGOS classic database, https://github.com/cmangos/classic-db (GNU GPL v3): what they sell and where they stand.
 - pfQuest by Shagu, https://github.com/shagu/pfQuest (MIT licence, below): the side and the zone of these merchants.
 - The tables of the WoW Forever game client: which pieces exist, and the maps.
 
-The creatures that raise a reputation (ReputationData.lua, Names_*.lua) are generated from:
+The creatures that raise a reputation (ReputationData.lua; their names come from Wanderer) are generated from:
 
-- The CMaNGOS classic database, https://github.com/cmangos/classic-db (GNU GPL v3): what each creature gives, up to where, where it
-  stands, and its name.
+- The CMaNGOS classic database, https://github.com/cmangos/classic-db (GNU GPL v3): what each creature gives, up to where, and where it
+  stands.
 - pfQuest by Shagu, https://github.com/shagu/pfQuest (MIT licence, below): the zone of these places.
 - The tables of the WoW Forever game client: the factions and the maps.
 

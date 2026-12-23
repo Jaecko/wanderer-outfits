@@ -93,7 +93,7 @@ end
 
 local found, sources -- the last gathering done: every better piece { ..., kind, place, judged, need }; kind -> { on, say }
 local run -- the one under way: { found, sources, raw, at (the next to judge), waiting }
-local changed = U and U.Signal and U.Signal() or { On = function() end, Fire = function() end } -- (an older core has none: Init says to update it)
+local changed = U.Signal()
 Next.OnChanged = changed.On
 
 local worker = CreateFrame("Frame")

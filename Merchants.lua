@@ -1,7 +1,7 @@
 local _, ns = ...
 local L = ns.L
 
--- The gear merchants sell (MerchantData.lua), as one of the family's gear sources (Wanderer's GearSources.lua): for each piece your
+-- The gear merchants sell (Wanderer's list, and the merchants MerchantData.lua adds to it), as one of the family's gear sources (Wanderer's GearSources.lua): for each piece your
 -- class compares, the nearest merchant of your side who has it, its price, the standing it asks.
 
 local W = Wanderer
@@ -29,8 +29,9 @@ local function Offers()
 	local list = {}
 	local money = U.Money()
 	local here = U.Stand()
-	for id, row in pairs(ns.SOLD) do
-		local seller = W.GearFits(id) and U.Nearest(row, 2, ns.MERCHANTS, here)
+	local goods, places = W.MerchantGoods()
+	for id, row in pairs(goods) do
+		local seller = W.GearFits(id) and U.Nearest(row, 2, places, here)
 		if seller then
 			local note, later = Price(row, money)
 			if row.rep then
@@ -52,4 +53,7 @@ local function Offers()
 	return list
 end
 
-function ns.InitMerchants() W.RegisterGearSource("merchant", { addon = L.ADDON, offers = Offers }) end
+function ns.InitMerchants()
+	W.AddMerchants(ns.SOLD, ns.MERCHANTS)
+	W.RegisterGearSource("merchant", { addon = L.ADDON, offers = Offers })
+end

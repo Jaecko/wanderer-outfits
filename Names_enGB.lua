@@ -1,1 +1,0 @@
--- English names are in Names_Base.lua, loaded for every language: nothing more for this one.

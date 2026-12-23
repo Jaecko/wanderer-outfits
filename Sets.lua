@@ -977,7 +977,7 @@ function ns.InitSets()
 	end)
 	-- Wanderer's double click without a pole in hand (the option on): the pole taken on the first click, so the second
 	-- casts with it ("first", true when taken); no second click in time: your weapons back ("cancel"); the double
-	-- click already done ("now", or an older Wanderer: nothing said), the pole in hand for the next one, and said.
+	-- click already done ("now"), the pole in hand for the next one, and said.
 	function ns.OnNoPole(stage)
 		ns.poleAsk = tostring(stage) .. " at " .. math.floor(GetTime())
 		if not AutoBack() then return false end

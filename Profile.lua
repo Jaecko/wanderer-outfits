@@ -145,10 +145,16 @@ local function Text(page, template, role)
 	return text
 end
 
+-- (as Skin.Caps writes it, with the page's own texts: none made anew at each drawing)
+local function Capital(page, words, role)
+	local game = Skin.GameWindows()
+	local text = Text(page, game and "GameFontNormalSmall" or "GameTooltipTextSmall", role or (game and "label" or "muted"))
+	text:SetText(game and words or U.Upper(words))
+	return text
+end
+
 local function Caps(page, words)
-	local text = Text(page, "GameFontNormalSmall", "kicker")
-	text:SetText(U.Upper(words))
-	page.items[#page.items + 1] = { kind = "caps", text = text }
+	page.items[#page.items + 1] = { kind = "caps", text = Capital(page, words, "kicker") }
 end
 
 -- What the page waits for (the game's answer still on its way): the kit's loading screen in its place, shown by Layout.
@@ -180,11 +186,9 @@ end
 local function Names(page, who)
 	if not who then return end
 	local r, g, b = U.ClassColor(who.class)
-	local them = Text(page, "GameFontNormalSmall", "label")
-	them:SetText(U.Upper(who.name or "?"))
+	local them = Capital(page, who.name or "?")
 	if r then them:SetTextColor(r, g, b) end
-	local you = Text(page, "GameFontNormalSmall", "label")
-	you:SetText(U.Upper(L.YOU))
+	local you = Capital(page, L.YOU)
 	for _, text in ipairs({ them, you }) do
 		text:SetJustifyH("RIGHT")
 		text:SetWordWrap(false)
