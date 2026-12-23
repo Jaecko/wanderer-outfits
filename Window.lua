@@ -698,13 +698,14 @@ function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 44 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
+	if (W.API or 1) < 45 then return W.Print(L.NEEDS_WANDERER) end -- (45: the windows' own settings from their cog)
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,
 		slash = "/woutfits",
 		title = L.ADDON,
 		news = L.NEWS_LINES,
+		newSettings = { "OUTFITS_INSPECT" }, -- (what the version published before did not have)
 		-- (the situations: on, but nothing happens until an outfit is tied to one)
 		-- (the character sheet: Wanderer's, the game's a link away; off: the game's, as before; the same sheet to inspect)
 		defaults = { enabled = true, situations = true, suggest = true, poleOnCast = true, weaponsOnMount = true, sheet = true, inspect = true, gearLog = true },
