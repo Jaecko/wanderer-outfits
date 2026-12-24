@@ -15,6 +15,7 @@ local Next = {}
 ns.Next = Next
 
 local AHEAD = 6 -- (levels over yours: "later")
+local TOP = 60 -- (the plan: every level)
 local BUDGET = 4 -- (milliseconds of a frame)
 local WAIT = 10 -- (seconds without news of the items the game still fetches: done without them)
 local GREAT = 15 -- (a gain counted at most so much for an outing: an empty place is not worth ten pieces)
@@ -51,6 +52,9 @@ function Next.Prefs()
 	if type(prefs.off) ~= "table" then prefs.off = { raid = true } end
 	return prefs
 end
+
+-- The place an item goes to, by its key (nil: not gear you wear).
+function Next.PlaceOf(item) return PLACE_OF[W.GearFits(item) or ""] end
 
 local function Level() return Clean(Safe(UnitLevel, "player")) or 1 end
 
@@ -92,7 +96,10 @@ end
 -- Gathered --------------------------------------------------------------------------------------------------------------------
 
 local found, sources -- the last gathering done: every better piece { ..., kind, place, judged, need }; kind -> { on, say }
-local run -- the one under way: { found, sources, raw, at (the next to judge), waiting }
+local run -- the one under way: { found, sources, raw, at (the next to judge), waiting, place (the plan's: this place alone, every level) }
+local planned -- the plan's last gathering: { place, found }
+local everything -- what every source said for the plan: { raw, sources }, asked once
+local wanted = false -- (the page is shown)
 local changed = U.Signal()
 Next.OnChanged = changed.On
 
@@ -102,11 +109,21 @@ worker:Hide()
 -- An offer judged: kept when it is better for you; true when the game still fetches the item.
 local function Weigh(offer)
 	local place = PLACE_OF[W.GearFits(offer.item) or ""]
-	if not place then return false end
+	if not place or run.place and run.place ~= place then return false end
 	local one = W.JudgeItem(offer.item)
 	if one == nil or (one and one.state == "unknown") then return true end
 	if one and one.better then
 		offer.place, offer.judged, offer.need = place, one, math.max(offer.level or 0, one.level)
+		-- (what its source offers to do, then the plan's own)
+		if not offer.planned then
+			local own = offer.actions
+			offer.planned = true
+			offer.actions = function(self)
+				local list = own and own(self) or {}
+				for _, act in ipairs(ns.Plan.Actions(self)) do list[#list + 1] = act end
+				return list
+			end
+		end
 		run.found[#run.found + 1] = offer
 	end
 	return false
@@ -114,7 +131,8 @@ end
 
 local function Done()
 	worker:Hide()
-	found, sources, run = run.found, run.sources, nil
+	if run.place then planned, run = { place = run.place, found = run.found }, nil
+	else found, sources, run = run.found, run.sources, nil end
 	changed.Fire()
 end
 
@@ -135,9 +153,10 @@ worker:SetScript("OnUpdate", function()
 	local kind = Next.KINDS[run.step]
 	if kind then
 		local source = W.GearSource(kind.key)
-		if source then run.sources[kind.key] = Ask(kind.key, source.offers, Level() + AHEAD) end
+		if source then run.sources[kind.key] = Ask(kind.key, source.offers, run.place and math.max(TOP, Level()) or Level() + AHEAD) end
 		return
 	end
+	if run.place and not everything then everything = { raw = { unpack(run.raw) }, sources = run.sources } end
 	local started = Clock()
 	while run.raw[run.at] do
 		local offer = run.raw[run.at]
@@ -161,14 +180,30 @@ local more = U and U.Debounce(0.2, function()
 	worker:Show()
 end)
 
-function Next.Gather()
-	run = { found = {}, sources = {}, raw = {}, waiting = {}, at = 1, step = 0, news = GetTime() }
+-- (the plan's tab: one place at a time, what the sources said kept from one place to the next)
+function Next.Gather(place)
+	if place and everything then
+		run = { found = {}, sources = everything.sources, raw = { unpack(everything.raw) }, waiting = {}, at = 1, step = #Next.KINDS, news = GetTime(), place = place }
+		return worker:Show()
+	end
+	run = { found = {}, sources = {}, raw = {}, waiting = {}, at = 1, step = 0, news = GetTime(), place = place }
 	Ask("bags", InBags)
 	worker:Show()
 end
 function Next.Busy() return run ~= nil end
-function Next.Known() return found ~= nil end
-function Next.Source(key) return sources and sources[key] or nil end
+-- What is shown now, gathered when it is not known nor on its way.
+function Next.Want()
+	local place = Next.PlanPlace()
+	if wanted and not Next.Known(place) and not (run and run.place == place) then Next.Gather(place) end
+end
+function Next.Known(place)
+	if place then return planned ~= nil and planned.place == place end
+	return found ~= nil
+end
+function Next.Source(key)
+	local from = Next.Prefs().plan and everything and everything.sources or sources
+	return from and from[key] or nil
+end
 
 -- Shown -----------------------------------------------------------------------------------------------------------------------
 
@@ -277,24 +312,83 @@ function Next.View()
 	return view
 end
 
+-- The plan of one place: { offers = what you chose, the goal first, then what could be, the best first, counts = kind -> pieces }.
+function Next.PlanView(place)
+	local off = U.Sub(Next.Prefs(), "planOff")
+	local view, best, chosen = { offers = {}, counts = {} }, {}, {}
+	for _, offer in ipairs(planned and planned.place == place and planned.found or {}) do
+		local key = offer.judged.link
+		if not best[key] or Surer(offer, best[key]) then best[key] = offer end
+	end
+	local rest = {}
+	for _, offer in pairs(best) do
+		view.counts[offer.kind] = (view.counts[offer.kind] or 0) + 1
+		offer.worth = offer.worth or W.UpgradeScore(offer.judged.link) or 0
+		if ns.Plan.Has(offer.judged.id) then chosen[offer.judged.id] = offer
+		elseif offer.kind == "bags" or not off[offer.kind] then rest[#rest + 1] = offer end
+	end
+	table.sort(rest, Better)
+	for _, one in ipairs(ns.Plan.List(place)) do
+		local offer = chosen[one.id]
+		if not offer then
+			-- (no source tells of it now, or it is no longer better: as it was when you chose it)
+			local judged = W.JudgeItem(one.item or one.id)
+			if judged then offer = { kind = "plan", place = place, judged = judged, need = one.need or judged.level, from = one.from, note = one.note, actions = ns.Plan.Actions } end
+		end
+		if offer then view.offers[#view.offers + 1] = offer end
+	end
+	for _, offer in ipairs(rest) do view.offers[#view.offers + 1] = offer end
+	return view
+end
+
+-- The place where most of the plan's missing goals are: { name, count, open }, nil when none says where.
+function Next.PlanOuting()
+	local sites, best = {}, nil
+	local seen = {}
+	for _, offer in ipairs(everything and everything.raw or {}) do
+		local id, to = tonumber(offer.item) or U.ItemID(offer.item), offer.outing or offer.site
+		if to and offer.kind ~= "auction" and ns.Plan.Has(id) == "goal" and U.ItemCount(id, true) == 0 and not seen[to.name .. id] then
+			seen[to.name .. id] = true
+			local one = sites[to.name] or { name = to.name, count = 0, open = to.open }
+			sites[to.name], one.count = one, one.count + 1
+			if not best or one.count > best.count or one.count == best.count and one.name < best.name then best = one end
+		end
+	end
+	return best
+end
+
 -- Listens only while the page is shown (NextPage.lua): what you wear, your bags, a source, the items come.
-local wanted = false
-local again = U and U.Debounce(0.6, function() if wanted then Next.Gather() end end)
+local again = U and U.Debounce(0.6, function()
+	if not wanted then return end
+	-- (the tab shown is read again; the other one when it comes back)
+	everything = nil
+	local place = Next.PlanPlace()
+	if place then found, sources = nil, nil else planned = nil end
+	Next.Gather(place)
+end)
 local frame = CreateFrame("Frame")
 frame:SetScript("OnEvent", function() again() end)
 function Next.Watch(on)
 	wanted = on and true or false
 	U.Hear(frame, { "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "PLAYER_LEVEL_UP" }, wanted)
-	if wanted then Next.Gather() else
-		run = nil
+	if wanted then Next.Gather(Next.PlanPlace()) else
+		run, everything, planned = nil, nil, nil
 		worker:Hide()
 	end
 end
 
+-- The place of the plan shown; nil in the other tabs.
+function Next.PlanPlace()
+	local prefs = Next.Prefs()
+	return prefs.plan and (PlaceByKey(prefs.place) or Next.PLACES[1])[1] or nil
+end
+
 function ns.InitNext()
 	ns.InitMerchants()
+	ns.InitPlan()
+	W.OnGearPlan(changed.Fire)
 	W.OnItemJudged(function() more() end)
 	W.OnComparisonChanged(function() if wanted then again() end end)
 	W.OnGearSource(function() if wanted then again() end end)
 end
-function Next.Forget() found, sources, run = nil, nil, nil end -- (tests)
+function Next.Forget() found, sources, run, planned, everything = nil, nil, nil, nil, nil end -- (tests)

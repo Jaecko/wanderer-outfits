@@ -4,6 +4,7 @@ local L = ns.L
 -- The window of your next piece (Next.lua): at the top how many places can be better, what you play, now or in a few levels;
 -- the kinds of sources as chips; two tabs, by where they are worn or by where they are (zones, dungeons, raids, the rest); on the left your places with the best gain of each (or the places of the world, with their pieces), on the right what is better for the one
 -- chosen, the best first, each with where it is, what it takes and the way there; at the foot the outings that bring the most.
+-- The third tab is your plan (Plan.lua): the piece you aim at for each place, from every level, and what the whole gives.
 
 local W = Wanderer
 local U = W and W.Util
@@ -21,6 +22,7 @@ local RAID_ICON = "Interface\\Icons\\INV_Misc_Head_Dragon_01"
 local window, head, chips, tabs, list, panel, area, loading, foot
 local outings = {}
 local view = { places = {}, counts = {}, better = 0, outings = {}, coming = {}, sites = {}, site = {} }
+local plan -- the plan's view, in its tab (nil in the others)
 local inner = 400
 
 -- Words -----------------------------------------------------------------------------------------------------------------------
@@ -34,6 +36,7 @@ end
 
 local function ChosenPlace()
 	local prefs = Next.Prefs()
+	if prefs.plan then return Next.PlaceByKey(Next.PlanPlace()) end
 	for _, place in ipairs(Next.PLACES) do if place[1] == prefs.place then return place end end
 	-- (never chosen: the first one with something better)
 	for _, place in ipairs(Next.PLACES) do if view.places[place[1]] then return place end end
@@ -69,7 +72,9 @@ local Draw
 local function Words(offer)
 	local judged, note = offer.judged, offer.note or ""
 	if offer.need > (Clean(Safe(UnitLevel, "player")) or 1) then note = L.NEXT_AT_LEVEL:format(offer.need) .. (note ~= "" and " · " .. note or "") end
-	return { icon = judged.icon, quality = judged.quality, name = judged.name, link = judged.link, gain = GainWords(judged), note = note,
+	local state = ns.Plan.Has(judged.id)
+	local gain = state and (U.ItemCount(judged.id, true) > 0 and L.PLAN_GOT or state == "goal" and L.PLAN_GOAL or L.PLAN_WISH) or GainWords(judged)
+	return { icon = judged.icon, quality = judged.quality, name = judged.name, link = judged.link, gain = gain, role = state and "gold" or nil, note = note,
 		from = (Next.Prefs().sites and PlaceName(PlaceByKey(offer.place)) .. " · " or "") .. (offer.from or "") }
 end
 
@@ -77,19 +82,24 @@ end
 
 local function DrawHead()
 	local prefs = Next.Prefs()
-	local known, compared = Next.Known(), W.ComparisonOn()
-	if not compared then head.title:SetText(L.NEXT_TITLE)
+	local known, compared = Next.Known(Next.PlanPlace()), W.ComparisonOn()
+	if plan then
+		local chosen, got = ns.Plan.Count()
+		head.title:SetText(chosen == 0 and L.PLAN_START or L.PLAN_COUNT:format(chosen, got))
+	elseif not compared then head.title:SetText(L.NEXT_TITLE)
 	elseif not known then head.title:SetText(L.NEXT_LOADING)
 	elseif view.better == 0 then head.title:SetText(prefs.later and L.NEXT_NONE_LATER or L.NEXT_NONE)
 	else head.title:SetText(U.Plural(view.better, L.NEXT_PLACE_ONE, L.NEXT_PLACES)) end
 	head.sub:SetText(L.NEXT_LEVEL:format(Clean(Safe(UnitLevel, "player")) or 1) .. (known and Next.Busy() and " · " .. L.NEXT_BUSY or ""))
 	head.play:Refresh()
 	head.when:Select(prefs.later and "later" or "now")
-	tabs:Select(prefs.sites and "sites" or "worn")
+	head.when:SetShown(not plan)
+	tabs:Select(prefs.plan and "plan" or prefs.sites and "sites" or "worn")
+	local off, counts = plan and U.Sub(prefs, "planOff") or prefs.off, plan and plan.counts or view.counts
 	for _, chip in ipairs(chips) do
-		local source, count = Next.Source(chip.kind.key), view.counts[chip.kind.key] or 0
+		local source, count = Next.Source(chip.kind.key), counts[chip.kind.key] or 0
 		chip.absent = known and not (source and source.on)
-		local on = not prefs.off[chip.kind.key] and not chip.absent
+		local on = not off[chip.kind.key] and not chip.absent
 		chip:Set(chip.absent and chip.kind.words or chip.kind.words .. " " .. count, on and "gold" or "grey")
 		chip:SetHeight(24)
 		chip:SetWidth(chip:GetWidth() + 8)
@@ -123,8 +133,28 @@ local function DrawSites()
 	end
 end
 
+-- Your places with the piece you aim at (two for the rings), or still to choose.
+local function DrawPlan()
+	local chosen, offset = ChosenPlace(), list:Clamp(#Next.PLACES)
+	for index, row in ipairs(list.rows) do
+		local place = index <= list.count and Next.PLACES[index + offset] or nil
+		if place then
+			local goals = ns.Plan.List(place[1])
+			local most, got = math.min(#goals, #place[2]), 0
+			for rank = 1, most do if ns.Plan.Got(goals[rank]) then got = got + 1 end end
+			local words = most == 0 and Skin.Colorize(L.PLAN_TO_CHOOSE, "muted") or got == most and Skin.Colorize(L.PLAN_GOT, "good") or Skin.Colorize(L.PLAN_GOAL, "gold")
+			local first = goals[1] and (goals[1].item or goals[1].id)
+			row:Fill({ name = PlaceName(place), icon = first and U.ItemIcon(first) or ns.EmptyIcon(place[2][1]), quality = first and select(3, U.ItemInfo(first)) or 0, place = place,
+				color = { Skin.RGB(first and "text" or "muted") } }, place == chosen, { gain = words })
+		else
+			row:Fill(nil)
+		end
+	end
+end
+
 local function DrawList()
 	if Next.Prefs().sites then return DrawSites() end
+	if plan then return DrawPlan() end
 	local chosen = ChosenPlace()
 	local offset = list:Clamp(#Next.PLACES)
 	for index, row in ipairs(list.rows) do
@@ -152,7 +182,7 @@ end
 local function DrawCards()
 	local bySite = Next.Prefs().sites
 	local place, site = not bySite and ChosenPlace() or nil, bySite and ChosenSite() or nil
-	local offers = site and site.offers or place and view.places[place[1]] or {}
+	local offers = plan and plan.offers or site and site.offers or place and view.places[place[1]] or {}
 	if bySite then
 		panel.title:SetText(site and site.name or L.NEXT_BY_SITE)
 		panel.worn:SetText(site and L.NEXT_SITE_LINE:format(U.Plural(site.pieces, L.NEXT_PIECE_ONE, L.NEXT_PIECES), U.Plural(site.places, L.NEXT_WHERE_ONE, L.NEXT_WHERE))
@@ -166,10 +196,11 @@ local function DrawCards()
 	panel.open:SetShown(site ~= nil and site.open ~= nil)
 	local compared = W.ComparisonOn()
 	-- (nothing to show yet: said so, never "nothing better" before every source has answered)
-	local waiting = compared and not offers[1] and (Next.Busy() or not Next.Known())
+	local waiting = compared and not offers[1] and (Next.Busy() or not Next.Known(Next.PlanPlace()))
 	if waiting then loading:Start(L.NEXT_LOADING) else loading:Stop() end
 	local none
 	if not compared then none = L.COMPARE_OFF
+	elseif plan and not offers[1] and not waiting then none = L.PLAN_NOTHING
 	elseif not offers[1] and not waiting then
 		local coming = not Next.Prefs().later and (place and view.coming[place[1]] or not place and Soonest())
 		none = coming and L.NEXT_COMING:format(coming) or Next.Prefs().later and L.NEXT_NOTHING_LATER or L.NEXT_NOTHING
@@ -179,11 +210,55 @@ local function DrawCards()
 	area:Deal(compared and offers or {}, inner)
 end
 
+-- The foot of the plan: its sets, what it changes, where to go for it.
+local function PlanBoxes()
+	local boxes, sets = {}, ns.Plan.Sets()
+	if sets[1] then
+		local set, last, more = sets[1], nil, {}
+		for _, bonus in ipairs(set.bonuses) do if bonus.on then last = bonus end end
+		for index = 2, #sets do more[#more + 1] = L.PLAN_SET:format(sets[index].name, sets[index].count, sets[index].total) end
+		boxes[1] = { set.name, L.PLAN_SET_COUNT:format(set.count, set.total), last and last.text or table.concat(more, ", "), "gold", sets = sets }
+	end
+	if ns.Plan.Count() > 0 then
+		local stats = ns.Plan.Stats()
+		boxes[#boxes + 1] = { L.PLAN_CHANGES, stats and (stats[1] and ns.Plan.StatWords(stats) or L.PLAN_SAME) or L.PLAN_READING, L.PLAN_CHANGES_LINE, "text", stats = stats }
+	end
+	local to = Next.PlanOuting()
+	if to then boxes[#boxes + 1] = { to.name, U.Plural(to.count, L.PLAN_THERE_ONE, L.PLAN_THERE), L.PLAN_GO, "good", open = to.open } end
+	return boxes
+end
+local function BoxTip(box)
+	local one = box.planned
+	if not one then return nil end
+	local lines = { one[1] }
+	for _, set in ipairs(one.sets or {}) do
+		lines[#lines + 1] = { L.PLAN_SET:format(set.name, set.count, set.total), Skin.RGB("gold") }
+		for _, bonus in ipairs(set.bonuses) do lines[#lines + 1] = { L.PLAN_BONUS:format(bonus.at, bonus.text), Skin.RGB(bonus.on and "good" or "muted") } end
+	end
+	for _, stat in ipairs(one.stats or {}) do
+		lines[#lines + 1] = { ("%s%d %s"):format(stat.change > 0 and "+" or "", math.floor(stat.change + 0.5), stat.name), Skin.RGB(stat.change > 0 and "good" or "bad") }
+	end
+	return lines[2] and lines or nil
+end
+
 local function DrawOutings()
 	foot.count = 0
+	foot:SetText(Skin.GameWindows() and (plan and L.PLAN_WHOLE or L.NEXT_OUTINGS) or U.Upper(plan and L.PLAN_WHOLE or L.NEXT_OUTINGS))
+	if plan then
+		local boxes = PlanBoxes()
+		for index, box in ipairs(outings) do
+			local one = boxes[index]
+			box.outing, box.planned = one and one.open and one or nil, one
+			if one then
+				foot.count = index
+				box:Set(one[1], one[2], one[3], one[4])
+			end
+		end
+		return
+	end
 	for index, box in ipairs(outings) do
 		local one = view.outings[index]
-		box.outing = one
+		box.outing, box.planned = one, nil
 		if one then
 			foot.count = index
 			local value, note
@@ -204,7 +279,7 @@ local function Place()
 	head.title:ClearAllPoints()
 	head.title:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -y)
 	y = y + math.ceil(U.Measure(head.title, "GetStringHeight", 20)) + 8
-	y = y + math.ceil(Skin.Flow(window, { head.play, head.sub }, margin, y, room - head.when:GetWidth() - GAP, 10, 6)) + 10
+	y = y + math.ceil(Skin.Flow(window, { head.play, head.sub }, margin, y, room - (plan and 0 or head.when:GetWidth() + GAP), 10, 6)) + 10
 	head.when:ClearAllPoints()
 	head.when:SetPoint("BOTTOMRIGHT", window, "TOPLEFT", width - margin, -(y - 8))
 	y = y + math.ceil(Skin.Flow(window, chips, margin, y, room, 6, 6)) + GAP
@@ -259,7 +334,11 @@ local drawing
 function Draw()
 	if drawing or not (window and window:IsShown() and window.laidW) then return end
 	drawing = true
+	-- (the plan's place gathered when it is shown, the rest when its tabs come back)
+	local wantedPlace = Next.PlanPlace()
+	Next.Want()
 	view = Next.View()
+	plan = wantedPlace and Next.PlanView(wantedPlace) or nil
 	DrawHead()
 	DrawCards()
 	DrawOutings()
@@ -292,15 +371,15 @@ local function Build(self)
 	for index, kind in ipairs(Next.KINDS) do
 		local chip = Skin.Chip(self, ChipTip, function(chip)
 			if chip.absent then return end
-			local off = Next.Prefs().off
+			local off = plan and U.Sub(Next.Prefs(), "planOff") or Next.Prefs().off
 			off[kind.key] = not off[kind.key] or nil
 			Draw()
 		end)
 		chip.kind = kind
 		chips[index] = chip
 	end
-	tabs = Skin.Choices(self, { { "worn", L.NEXT_BY_SLOT }, { "sites", L.NEXT_BY_SITE } }, function(key)
-		Next.Prefs().sites = key == "sites" or nil
+	tabs = Skin.Choices(self, { { "worn", L.NEXT_BY_SLOT }, { "sites", L.NEXT_BY_SITE }, { "plan", L.PLAN_TAB } }, function(key)
+		Next.Prefs().sites, Next.Prefs().plan = key == "sites" or nil, key == "plan" or nil
 		list.offset = 0
 		area:Reset()
 		Draw()
@@ -341,6 +420,11 @@ local function Build(self)
 		-- (its value is words here, not a figure: on two lines when the box is narrow)
 		box.value:SetPoint("RIGHT", box, "RIGHT", -8, 0)
 		box.value:SetWordWrap(true)
+		box.button:SetScript("OnEnter", function(button)
+			local lines = BoxTip(box)
+			if lines then Skin.ShowTip(button, lines, "ANCHOR_TOP") end
+		end)
+		box.button:SetScript("OnLeave", function(button) Skin.HideTip(button) end)
 		outings[index] = box
 	end
 end
@@ -361,6 +445,11 @@ function ns.OpenNext()
 		ns.OnChanged(function() if not ns.On() then window:Hide() end end)
 	end
 	window:Open()
+end
+function ns.OpenPlan()
+	local prefs = Next.Prefs()
+	prefs.plan, prefs.sites = true, nil
+	ns.OpenNext()
 end
 function ns.ToggleNext() if window and window:IsShown() then window:Hide() else ns.OpenNext() end end
 

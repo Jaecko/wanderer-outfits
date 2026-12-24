@@ -698,7 +698,7 @@ function WandererOutfits_Undo() if not ns.ready then return end if On() then ns.
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 45 then return W.Print(L.NEEDS_WANDERER) end -- (45: the windows' own settings from their cog)
+	if (W.API or 1) < 46 then return W.Print(L.NEEDS_WANDERER) end -- (46: the gear plan)
 	W.RegisterExtension({
 		key = "outfits",
 		addon = ADDON,
@@ -757,6 +757,7 @@ function ns.Init()
 		if text:find("choose", 1, true) then return WandererOutfits_Choose() end
 		if text:find("undo", 1, true) then return WandererOutfits_Undo() end
 		if text:find("next", 1, true) then return WandererOutfits_Next() end
+		if text:find("plan", 1, true) then return ns.OpenPlan() end
 		ns.Toggle()
 	end
 	ns.InitSets()
